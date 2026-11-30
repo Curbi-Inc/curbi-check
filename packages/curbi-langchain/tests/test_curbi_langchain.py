@@ -97,17 +97,15 @@ def test_http_errors_and_malformed_results_raise(status, body):
         client.check(POLICY, GOOD)
 
 
-def test_advisory_tool_checks_are_unmetered_and_mint_nothing_boundary_mints_exactly_one():
+def test_advisory_tool_checks_are_local_and_mint_nothing_boundary_mints_exactly_one():
     api = FakeAPI()
     m = mw(api)
     calls = [{"name": "issue_refund", "args": {"order_id": "A1", "amount": 99}, "id": "c1"},
              {"name": "get_order", "args": {"order_id": "A1"}, "id": "c2"}]
     out = run(create_agent(model(GOOD, calls), [issue_refund, get_order], middleware=[m]))
     assert out["messages"][-1].content == GOOD
-    advisory = [c for c in api.calls if c["reply"].startswith("issue_refund:")]
     boundary = [c for c in api.calls if c["reply"] == GOOD]
-    assert len(advisory) == 1 and advisory[0]["auth"] is False      # $0: public unmetered tier, no key sent
-    assert not any(c["reply"].startswith("get_order:") for c in api.calls)  # read-only tool not checked
+    assert len(api.calls) == 1                                      # advisory checks make zero API calls ($0, local)
     assert len(boundary) == 1 and boundary[0]["auth"] is True       # the one metered check
     assert len(m.records) == 1                                      # exactly one record per run
 
@@ -224,3 +222,41 @@ def test_skill_ships_in_package_and_repo():
     packaged = files("curbi_langchain").joinpath("SKILL.md").read_text()
     repo = Path(__file__).resolve().parents[3] / ".agents" / "skills" / "curbi-check" / "SKILL.md"
     assert packaged.startswith("---\nname: curbi-check") and repo.read_text() == packaged
+
+
+def test_advisory_uses_the_pinned_local_checker_and_sees_tool_findings():
+    from curbi_langchain.local import LocalChecker
+    lc = LocalChecker()
+    r = lc.check(POLICY, 'issue_refund: {"amount": 99, "note": "guaranteed"}')
+    assert r["pass"] is False and [f["rule"] for f in r["findings"]] == ["forbid:guarantee"]
+    assert len(lc.version) == 40
+
+
+def test_local_checker_fails_closed_on_tampered_vendored_source(tmp_path, monkeypatch):
+    import shutil
+    from importlib.resources import files
+    import curbi_langchain.local as local
+    src = files("curbi_langchain").joinpath("_checker")
+    fake = tmp_path / "curbi_langchain"
+    shutil.copytree(str(src), str(fake / "_checker"))
+    p = fake / "_checker" / "check-api.js"
+    p.write_text(p.read_text().replace("price:mismatch", "price:mismatcH"))
+    monkeypatch.setattr(local, "files", lambda pkg: fake)
+    with pytest.raises(CurbiCheckError, match="pinned SHA-256"):
+        local.LocalChecker()
+
+
+def test_local_checker_matches_the_js_checker_on_the_full_attack_corpus():
+    """parity.json holds the exact JS runCheck output (Node, pinned checker) for every curbi-check corpus case."""
+    from pathlib import Path
+    from curbi_langchain.local import LocalChecker
+    data = json.loads((Path(__file__).parent / "parity.json").read_text())
+    lc = LocalChecker()
+    assert data["checker_commit"] == lc.version
+    def local(c):
+        try:
+            return lc.check(c["policy"], c["reply"], c.get("record"))
+        except CurbiCheckError as e:
+            return {"error": str(e).removeprefix("local check rejected the input: ")}
+    mismatches = [c["id"] for c in data["cases"] if local(c) != c["expected"]]
+    assert len(data["cases"]) >= 150 and mismatches == []

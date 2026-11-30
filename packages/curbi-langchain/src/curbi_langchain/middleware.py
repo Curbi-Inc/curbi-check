@@ -8,8 +8,9 @@ handlers decide what happens. Defaults are visible and changeable:
   * after_agent (boundary): checks the final reply, once, and attaches one unsigned boundary record.
     Default on_fail="proceed": the reply goes out and the finding is kept in .records. Pass on_fail="raise" to get
     CurbiBlocked (with the reply and record attached), or a callable to retry, escalate or log.
-  * wrap_tool_call (advisory): before each state-changing tool call, checks the call on the public unmetered
-    tier ($0). Never creates a record. Default on_tool_finding="proceed": the call runs, the finding is kept.
+  * wrap_tool_call (advisory): before each state-changing tool call, checks the call locally with the pinned
+    open-source checker (LocalChecker): no network, no key, $0. Never creates a record. Default
+    on_tool_finding="proceed": the call runs, the finding is kept.
   * Errors fail closed: a timeout or failed check raises CurbiCheckError unless the deployer explicitly
     sets on_check_error.
 """
@@ -51,7 +52,7 @@ class CurbiMiddleware(AgentMiddleware):
     def __init__(self, policy: dict, *, api_key: str | None = None, client: CurbiClient | None = None,
                  record: dict | None = None, on_fail: OnFail = "proceed", on_tool_finding: OnToolFinding = "proceed",
                  on_check_error: Callable[[Exception], Any] | None = None, check_tools: bool = True,
-                 is_state_changing: Callable[[str], bool] | None = None):
+                 is_state_changing: Callable[[str], bool] | None = None, advisory_checker=None):
         super().__init__()
         if not isinstance(policy, dict) or not policy:
             raise ValueError("CurbiMiddleware needs a non-empty policy dict")
@@ -63,13 +64,23 @@ class CurbiMiddleware(AgentMiddleware):
         self.on_check_error = on_check_error
         self.check_tools = check_tools
         self.is_state_changing = is_state_changing or (lambda name: not name.lower().startswith(READ_ONLY_PREFIXES))
+        self._advisory = advisory_checker
         self.advisories: list[dict] = []
         self.records: list[dict] = []
 
     # ---- helpers
+    @property
+    def advisory_checker(self):
+        if self._advisory is None:
+            from .local import LocalChecker
+            self._advisory = LocalChecker()
+        return self._advisory
+
     def _check(self, reply: str, *, metered: bool):
         try:
-            return self.client.check(self.policy, reply, self.record, metered=metered)
+            if not metered:  # advisory: local, offline, $0
+                return self.advisory_checker.check(self.policy, reply, self.record)
+            return self.client.check(self.policy, reply, self.record, metered=True)
         except CurbiCheckError as e:
             if self.on_check_error is None:
                 raise

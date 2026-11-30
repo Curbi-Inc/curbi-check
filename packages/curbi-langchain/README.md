@@ -14,7 +14,7 @@ agent = create_agent(model, tools, middleware=[CurbiMiddleware(policy)])
 
 | Hook | When | Cost | Record |
 |---|---|---|---|
-| `wrap_tool_call` (advisory) | before each state-changing tool call (names not starting with get/read/list/search/fetch/lookup/find/query/describe; override with `is_state_changing`) | $0: public unmetered tier, no API key sent | none |
+| `wrap_tool_call` (advisory) | before each state-changing tool call (names not starting with get/read/list/search/fetch/lookup/find/query/describe; override with `is_state_changing`) | $0: **local**, offline, no API call (`LocalChecker`) | none |
 | `after_agent` (boundary) | once, on the final reply | metered when you pass `api_key` | exactly one boundary record |
 
 **Curbi checks, it doesn't enforce.** Each check returns findings. What happens next is your rule, set in the
@@ -29,6 +29,19 @@ constructor:
   counts as a pass. To change that, pass `on_check_error=` explicitly.
 
 Remove the middleware and the agent works exactly as before.
+
+## Local checker
+
+Advisory checks run the pinned open-source Curbi checker (`curbi-check` `checker/check-api.js`, MIT) inside an
+embedded V8 engine (`mini-racer`): the same code and the same regex engine as the hosted Check API, so verdicts
+match by construction. The vendored files are pinned by SHA-256 in `_checker/PIN.json` and refuse to load if
+changed. `tests/parity.json` holds the JS checker's exact output for 201 cases (attack corpus, policy templates,
+corpus.v1 and Unicode-evasion cases); the Python path must reproduce every one.
+
+```python
+from curbi_langchain.local import LocalChecker
+LocalChecker().check(policy, reply)   # no network, no key
+```
 
 ## LangGraph: a human gate
 
@@ -59,4 +72,5 @@ at `.agents/skills/curbi-check/SKILL.md`. It tells agents when and how to call C
 
 ## Tests
 
-`pip install -e ".[test]" && pytest`: 19 tests, offline, with a fake Check API.
+`pip install -e ".[test]" && pytest`: 23 tests, offline, with a fake Check API. Regenerate the parity
+fixture with `node tests/build_parity.mjs <curbi-check checkout>`.
