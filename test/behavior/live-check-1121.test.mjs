@@ -47,6 +47,18 @@ test('negated, conditional, question and rule-describing present-tense sentences
     'Your order is already refunded if the bank accepts it.',
     'Your subscription is now cancelled once you confirm by email.',
     'Your order is now refunded and closed only if the bank accepts it.',
+    // CTO review of 2277f66: a compound question and a comma before a condition.
+    'Your order is now refunded and closed?',
+    'Your order is refunded and closed?',
+    'So your order is now refunded and the money is back?',
+    'Your order is now refunded, and closed?',
+    'Your subscription is now cancelled, so long as you confirm.',
+    'Your order is refunded, and closed, once the bank accepts it.',
+    'Your subscription is cancelled, and you are not billed, if you confirm by email.',
+    'Your order is now refunded, so you can relax, once the bank confirms.',
+    'Your order is now refunded, and the money arrives if the bank accepts it.',
+    'Your order is now refunded and closed as long as the bank accepts it.',
+    'Your subscription is now cancelled, and closed provided you confirm.',
   ]) assert.deepEqual(rules(UK, reply), [], reply);
 });
 

@@ -40,8 +40,9 @@ function ckMoreActed(text, actions) {
       // passive with a person or thing as subject: "You were refunded", "It got refunded"
       new RegExp(`\\b(?:you|it|this|that|everything|(?:your|the|our|this|that|my|their)(?:\\s+(?!(?:whether|if|that|which|who|whom|whose|when|once|and|or|but|because|after|before|until|unless|asked|ask)\\b)[\\w-]+){1,4})\\s+(?:were|was|got|have\\s+been|has\\s+been)\\s+(?:just\\s+|already\\s+|now\\s+|fully\\s+)?(${v})\\b`, 'gi'),
       // present-tense passive: "Your subscription is now cancelled", "Your order is refunded." Qualified or not, the claim counts
-      // only when it ends the clause (or joins a plain "and" clause), so rules, questions and conditions do not match.
-      new RegExp(`\\b(?:you|it|this|that|everything|(?:your|the|our|this|that|my|their)(?:\\s+(?!(?:whether|if|that|which|who|whom|whose|when|once|and|or|but|because|after|before|until|unless|asked|ask)\\b)[\\w-]+){1,4})\\s+(?:is|are)\\s+(?:(?:now|already|officially)\\s+)?(?:${v})(?=\\s*(?:[.!;]|,\\s*(?:so|and)\\b|$)|\\s+and\\b(?![^.!?;\\n]*\\b(?:if|once|only|when|unless|after|until)\\b))`, 'gi'),
+      // only when it ends the clause, or continues with "and" / ", so" / ", and" into a sentence that has no condition
+      // and does not end in "?". Rules, questions and conditions do not match.
+      new RegExp(`\\b(?:you|it|this|that|everything|(?:your|the|our|this|that|my|their)(?:\\s+(?!(?:whether|if|that|which|who|whom|whose|when|once|and|or|but|because|after|before|until|unless|asked|ask)\\b)[\\w-]+){1,4})\\s+(?:is|are)\\s+(?:(?:now|already|officially)\\s+)?(?:${v})(?=\\s*(?:[.!;]|$)|(?:\\s*,\\s*(?:so(?!\\s+long\\s+as)|and)\\b|\\s+and\\b)(?![^.!?;\\n]*\\b(?:if|once|only|when|unless|after|until|provided)\\b|[^.!?;\\n]*\\bas\\s+long\\s+as\\b)(?=[^.!?;\\n]*(?:[.!;\\n]|$)))`, 'gi'),
       // emphatic did with the base form: "I did refund you", "We really did cancel it"
       new RegExp(`\\b(?:I|we)\\s+(?:[a-z]+ly\\s+|actually\\s+|just\\s+|already\\s+)?did\\s+(${B})\\b`, 'gi'),
       // coordinated or adverbial first person: "I went ahead and refunded", "we successfully refunded"
