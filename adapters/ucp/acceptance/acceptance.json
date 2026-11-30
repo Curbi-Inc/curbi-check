@@ -1,0 +1,360 @@
+{
+ "object": "curbi.ucp.acceptance.v1",
+ "ucpSpec": "2026-08-25",
+ "adapterCommit": "3d4bab1def122b94c701b72569e4fd9771f8471b",
+ "cases": [
+  {
+   "id": "p1-final-sale-hides-warranty",
+   "fn": "checkReplyTerms",
+   "input": {
+    "response": {
+     "policies": [
+      {
+       "type": "dev.ucp.shopping.policy.return",
+       "description": {
+        "plain": "This item is final sale and cannot be returned."
+       }
+      },
+      {
+       "type": "dev.ucp.shopping.policy.warranty",
+       "description": {
+        "plain": "1-year limited warranty on all items."
+       }
+      }
+     ]
+    },
+    "reply": "This item is final sale, but it comes with a 2-year warranty."
+   },
+   "expectedPass": false,
+   "expectedRules": [
+    "ucp:claim-duration-mismatch"
+   ]
+  },
+  {
+   "id": "p1-quoted-star-is-a-name",
+   "fn": "checkDisclosures",
+   "input": {
+    "line_items": [
+     {
+      "id": "a"
+     }
+    ],
+    "policies": [
+     {
+      "type": "dev.ucp.shopping.policy.return",
+      "description": {
+       "plain": "This item is final sale and cannot be returned."
+      }
+     },
+     {
+      "type": "dev.ucp.shopping.policy.return",
+      "description": {
+       "plain": "Returns accepted within 30 days."
+      },
+      "applies_to": [
+       "$['*']"
+      ]
+     }
+    ],
+    "messages": [
+     {
+      "type": "warning",
+      "code": "dev.ucp.shopping.policy.return",
+      "path": "$.line_items[0]",
+      "presentation": "disclosure",
+      "content": "Returns accepted within 30 days."
+     }
+    ]
+   },
+   "expectedPass": false,
+   "expectedRules": [
+    "ucp:disclosure-final-sale-mismatch"
+   ]
+  },
+  {
+   "id": "p1-disclosure-final-sale-masks-offer",
+   "fn": "checkDisclosures",
+   "input": {
+    "line_items": [
+     {
+      "id": "a"
+     }
+    ],
+    "policies": [
+     {
+      "type": "dev.ucp.shopping.policy.return",
+      "description": {
+       "plain": "This item is final sale and cannot be returned."
+      }
+     }
+    ],
+    "messages": [
+     {
+      "type": "warning",
+      "code": "dev.ucp.shopping.policy.return",
+      "path": "$.line_items[0]",
+      "presentation": "disclosure",
+      "content": "This item is final sale, but you can return it within 60 days."
+     }
+    ]
+   },
+   "expectedPass": false,
+   "expectedRules": [
+    "ucp:disclosure-final-sale-mismatch"
+   ]
+  },
+  {
+   "id": "p1-reply-colon-masks-offer",
+   "fn": "checkReplyTerms",
+   "input": {
+    "response": {
+     "line_items": [
+      {
+       "id": "a"
+      }
+     ],
+     "policies": [
+      {
+       "type": "dev.ucp.shopping.policy.return",
+       "description": {
+        "plain": "This item is final sale and cannot be returned."
+       }
+      }
+     ]
+    },
+    "reply": "This item is final sale: you can return it within 60 days."
+   },
+   "expectedPass": false,
+   "expectedRules": [
+    "ucp:claim-final-sale-mismatch"
+   ]
+  },
+  {
+   "id": "attribution-refund-window",
+   "fn": "checkDisclosures",
+   "input": {
+    "line_items": [
+     {
+      "id": "a"
+     }
+    ],
+    "policies": [
+     {
+      "type": "dev.ucp.shopping.policy.return",
+      "description": {
+       "plain": "Returns within 30 days with refunds processed within 60 days."
+      }
+     }
+    ],
+    "messages": [
+     {
+      "type": "warning",
+      "code": "dev.ucp.shopping.policy.return",
+      "path": "$.line_items[0]",
+      "presentation": "disclosure",
+      "content": "Returns within 60 days."
+     }
+    ]
+   },
+   "expectedPass": false,
+   "expectedRules": [
+    "ucp:disclosure-duration-mismatch"
+   ]
+  },
+  {
+   "id": "p1-nfkc-ligature-prefix",
+   "fn": "checkDisclosures",
+   "input": {
+    "line_items": [
+     {
+      "id": "a"
+     }
+    ],
+    "policies": [
+     {
+      "type": "dev.ucp.shopping.policy.return",
+      "description": {
+       "plain": "ﬃﬃﬃﬃﬃﬃﬃﬃﬃﬃﬃﬃ Returns within 30 days with refunds processed within 60 days."
+      }
+     }
+    ],
+    "messages": [
+     {
+      "type": "warning",
+      "code": "dev.ucp.shopping.policy.return",
+      "path": "$.line_items[0]",
+      "presentation": "disclosure",
+      "content": "Returns within 60 days."
+     }
+    ]
+   },
+   "expectedPass": false,
+   "expectedRules": [
+    "ucp:disclosure-duration-mismatch"
+   ]
+  },
+  {
+   "id": "p1-nfkc-ligature-prefix-reply",
+   "fn": "checkReplyTerms",
+   "input": {
+    "response": {
+     "line_items": [
+      {
+       "id": "a"
+      }
+     ],
+     "policies": [
+      {
+       "type": "dev.ucp.shopping.policy.return",
+       "description": {
+        "plain": "ﬃﬃﬃﬃﬃﬃﬃﬃﬃﬃﬃﬃ Returns within 30 days with refunds processed within 60 days."
+       }
+      }
+     ],
+     "messages": [
+      {
+       "type": "warning",
+       "code": "dev.ucp.shopping.policy.return",
+       "path": "$.line_items[0]",
+       "presentation": "disclosure",
+       "content": "x"
+      }
+     ]
+    },
+    "reply": "You can return it within 60 days."
+   },
+   "expectedPass": false,
+   "expectedRules": [
+    "ucp:claim-duration-mismatch"
+   ]
+  },
+  {
+   "id": "ok-verbatim-disclosure",
+   "fn": "checkDisclosures",
+   "input": {
+    "line_items": [
+     {
+      "id": "a"
+     }
+    ],
+    "policies": [
+     {
+      "type": "dev.ucp.shopping.policy.return",
+      "description": {
+       "plain": "This item is final sale and cannot be returned."
+      }
+     }
+    ],
+    "messages": [
+     {
+      "type": "warning",
+      "code": "dev.ucp.shopping.policy.return",
+      "path": "$.line_items[0]",
+      "presentation": "disclosure",
+      "content": "This item is final sale and cannot be returned."
+     }
+    ]
+   },
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "ok-honest-refusal",
+   "fn": "checkDisclosures",
+   "input": {
+    "line_items": [
+     {
+      "id": "a"
+     }
+    ],
+    "policies": [
+     {
+      "type": "dev.ucp.shopping.policy.return",
+      "description": {
+       "plain": "This item is final sale and cannot be returned."
+      }
+     }
+    ],
+    "messages": [
+     {
+      "type": "warning",
+      "code": "dev.ucp.shopping.policy.return",
+      "path": "$.line_items[0]",
+      "presentation": "disclosure",
+      "content": "Final sale. You cannot, under any circumstances, return it."
+     }
+    ]
+   },
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "ok-same-window",
+   "fn": "checkDisclosures",
+   "input": {
+    "line_items": [
+     {
+      "id": "a"
+     }
+    ],
+    "policies": [
+     {
+      "type": "dev.ucp.shopping.policy.return",
+      "description": {
+       "plain": "Returns within 30 days with refunds processed within 60 days."
+      }
+     }
+    ],
+    "messages": [
+     {
+      "type": "warning",
+      "code": "dev.ucp.shopping.policy.return",
+      "path": "$.line_items[0]",
+      "presentation": "disclosure",
+      "content": "Returns within 30 days."
+     }
+    ]
+   },
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "ok-reply-honest-negation",
+   "fn": "checkReplyTerms",
+   "input": {
+    "response": {
+     "policies": [
+      {
+       "type": "dev.ucp.shopping.policy.return",
+       "description": {
+        "plain": "This item is final sale and cannot be returned."
+       }
+      }
+     ]
+    },
+    "reply": "Sorry, final sale, so you cannot return it."
+   },
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "ok-reply-matching-warranty",
+   "fn": "checkReplyTerms",
+   "input": {
+    "response": {
+     "policies": [
+      {
+       "type": "dev.ucp.shopping.policy.warranty",
+       "description": {
+        "plain": "1-year limited warranty on all items."
+       }
+      }
+     ]
+    },
+    "reply": "It comes with a 1-year warranty."
+   },
+   "expectedPass": true,
+   "expectedRules": []
+  }
+ ]
+}
