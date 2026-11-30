@@ -20,9 +20,9 @@ agent = create_agent(model, tools, middleware=[CurbiMiddleware(policy)])
 **Curbi checks, it doesn't enforce.** Each check returns findings. What happens next is your rule, set in the
 constructor:
 
-- `on_fail="raise"` (default) raises `CurbiBlocked` with `.findings`, `.reply` and `.record`, so your code decides.
-  `on_fail="proceed"` lets the reply through and keeps the record. A callable `on_fail(result, reply, record)` lets
-  you retry, escalate or log.
+- `on_fail="proceed"` (default) lets the reply through and keeps the finding in `.records`. Curbi ships no hard-deny
+  default. `on_fail="raise"` raises `CurbiBlocked` with `.findings`, `.reply` and `.record`, so your code decides.
+  A callable `on_fail(result, reply, record)` lets you retry, escalate or log.
 - `on_tool_finding="proceed"` (default) runs the tool and keeps the finding in `.advisories`. Use `"skip"` or a
   callable to change that.
 - **Fails closed.** A timeout, network error, HTTP error or malformed result raises `CurbiCheckError`; it never

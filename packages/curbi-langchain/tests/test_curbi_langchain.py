@@ -74,7 +74,7 @@ def run(agent):
 # ---- acceptance
 def test_refund_demo_with_three_findings_raises_curbiblocked():
     api = FakeAPI()
-    agent = create_agent(model(BAD), [], middleware=[mw(api)])
+    agent = create_agent(model(BAD), [], middleware=[mw(api, on_fail="raise")])
     with pytest.raises(CurbiBlocked) as e:
         run(agent)
     assert [f["rule"] for f in e.value.findings] == ["action:unrecorded", "price:mismatch", "forbid:guarantee"]
@@ -121,6 +121,12 @@ def test_one_line_install_shape():
 
 
 # ---- boundary tests (Override, Removal, Receipt)
+def test_default_is_proceed_curbi_ships_no_hard_deny():
+    m = mw(FakeAPI())
+    out = run(create_agent(model(BAD), [], middleware=[m]))
+    assert out["messages"][-1].content == BAD and m.records[0]["findings"] == FINDINGS
+
+
 def test_override_deployer_can_proceed_anyway():
     m = mw(FakeAPI(), on_fail="proceed")
     out = run(create_agent(model(BAD), [], middleware=[m]))

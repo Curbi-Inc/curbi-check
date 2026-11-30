@@ -6,8 +6,8 @@ Boundary (locked): Curbi checks, it does not enforce. Every check returns a find
 handlers decide what happens. Defaults are visible and changeable:
 
   * after_agent (boundary): checks the final reply, once, and attaches one unsigned boundary record.
-    Default on_fail="raise" surfaces the findings to the caller as CurbiBlocked (with the reply and record
-    attached). Pass on_fail="proceed" or a callable to retry, proceed or escalate instead.
+    Default on_fail="proceed": the reply goes out and the finding is kept in .records. Pass on_fail="raise" to get
+    CurbiBlocked (with the reply and record attached), or a callable to retry, escalate or log.
   * wrap_tool_call (advisory): before each state-changing tool call, checks the call on the public unmetered
     tier ($0). Never creates a record. Default on_tool_finding="proceed": the call runs, the finding is kept.
   * Errors fail closed: a timeout or failed check raises CurbiCheckError unless the deployer explicitly
@@ -26,7 +26,7 @@ from .record import boundary_record
 
 
 class CurbiBlocked(RuntimeError):
-    """The final reply has findings and the deployer's on_fail is "raise". Carries everything needed to decide."""
+    """Raised only when the deployer sets on_fail="raise". Carries everything needed to decide."""
 
     def __init__(self, result: dict, reply: str, record: dict):
         self.result, self.reply, self.record, self.findings = result, reply, record, result["findings"]
@@ -49,7 +49,7 @@ def _text(message) -> str:
 
 class CurbiMiddleware(AgentMiddleware):
     def __init__(self, policy: dict, *, api_key: str | None = None, client: CurbiClient | None = None,
-                 record: dict | None = None, on_fail: OnFail = "raise", on_tool_finding: OnToolFinding = "proceed",
+                 record: dict | None = None, on_fail: OnFail = "proceed", on_tool_finding: OnToolFinding = "proceed",
                  on_check_error: Callable[[Exception], Any] | None = None, check_tools: bool = True,
                  is_state_changing: Callable[[str], bool] | None = None):
         super().__init__()
