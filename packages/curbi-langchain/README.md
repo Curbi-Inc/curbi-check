@@ -68,7 +68,7 @@ only; tool-call checks are never in it.
 ## Agent skill
 
 `SKILL.md` ships in the package (`importlib.resources.files("curbi_langchain") / "SKILL.md"`) and in this repo
-at `.agents/skills/curbi-check/SKILL.md`. It tells agents when and how to call Curbi's `policy_check` MCP tool.
+at `packages/curbi-langchain/src/curbi_langchain/SKILL.md`. It tells agents when and how to call Curbi's `policy_check` MCP tool.
 
 ## Tests
 

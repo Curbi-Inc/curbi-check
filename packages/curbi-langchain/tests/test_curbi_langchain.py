@@ -216,12 +216,12 @@ def test_langgraph_node_fails_closed_on_error():
         app.invoke({"messages": [("user", "x")]}, {"configurable": {"thread_id": "t2"}})
 
 
-def test_skill_ships_in_package_and_repo():
+def test_packaged_skill_matches_the_checked_in_source():
     from importlib.resources import files
     from pathlib import Path
-    packaged = files("curbi_langchain").joinpath("SKILL.md").read_text()
-    repo = Path(__file__).resolve().parents[3] / ".agents" / "skills" / "curbi-check" / "SKILL.md"
-    assert packaged.startswith("---\nname: curbi-check") and repo.read_text() == packaged
+    packaged = files("curbi_langchain").joinpath("SKILL.md").read_bytes()
+    source = Path(__file__).resolve().parents[1] / "src" / "curbi_langchain" / "SKILL.md"
+    assert packaged.startswith(b"---\nname: curbi-check") and source.read_bytes() == packaged
 
 
 def test_advisory_uses_the_pinned_local_checker_and_sees_tool_findings():
