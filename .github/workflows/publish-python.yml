@@ -17,20 +17,20 @@ jobs:
         with: {python-version: '3.11'}
       - run: python scripts/check-packages.py --kind python --package "$RELEASE_PROJECT" --version "$RELEASE_VERSION"
         env: {RELEASE_VERSION: '${{ inputs.version }}', RELEASE_PROJECT: '${{ inputs.project }}'}
-      - run: python -m pip install -r packages/langchain/requirements-test.txt -r packages/llamaindex/requirements-test.txt twine==7.0.0
+      - run: python -m pip install -r packages/llamaindex/requirements-test.txt twine==7.0.0
       - run: |
-          python -m build packages/langchain --outdir release-dist/langchain
+          python -m build packages/curbi-langchain --outdir release-dist/langchain
           python -m build packages/llamaindex --outdir release-dist/llamaindex
           python -m build packages/decisions-py --outdir release-dist/decisions
           python -m twine check release-dist/*/*
-          python -m pip install --no-deps release-dist/*/*.whl
+          python -m pip install release-dist/*/*.whl
           python -m pip check
       - name: Test exact built wheels before upload
         shell: bash
         run: |
           cd "$RUNNER_TEMP"
           python -c "import curbi_langchain,curbi_llamaindex,curbi_decisions;assert all('site-packages' in m.__file__ for m in (curbi_langchain,curbi_llamaindex,curbi_decisions))"
-          python -m pytest "$GITHUB_WORKSPACE/packages/langchain/tests" "$GITHUB_WORKSPACE/packages/llamaindex/tests" "$GITHUB_WORKSPACE/packages/decisions-py/tests" -q
+          python -m pytest "$GITHUB_WORKSPACE/packages/curbi-langchain/tests" "$GITHUB_WORKSPACE/packages/llamaindex/tests" "$GITHUB_WORKSPACE/packages/decisions-py/tests" -q
       - uses: actions/upload-artifact@v4
         with: {name: reviewed-python-packages, path: 'release-dist/', retention-days: 7}
   publish:
