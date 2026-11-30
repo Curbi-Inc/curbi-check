@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "curbi-langchain"
+version = "0.1.0"
+description = "Curbi checks for LangChain agents: one-line middleware, a LangGraph verify node, and an agent skill."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = ["langchain>=1.0", "langgraph>=1.0"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+curbi_langchain = ["SKILL.md"]
