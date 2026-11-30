@@ -26,9 +26,9 @@ def _vendored() -> tuple[dict, dict[str, str]]:
     base = files("curbi_langchain").joinpath("_checker")
     pin = json.loads(base.joinpath("PIN.json").read_text())
     srcs = {}
-    for name, want in pin["files"].items():
+    for name, entry in pin["files"].items():
         data = base.joinpath(name).read_bytes()
-        if hashlib.sha256(data).hexdigest() != want:
+        if not isinstance(entry, dict) or hashlib.sha256(data).hexdigest() != entry.get("sha256"):
             raise CurbiCheckError(f"vendored checker {name} does not match its pinned SHA-256")
         srcs[name] = data.decode("utf-8")
     return pin, srcs

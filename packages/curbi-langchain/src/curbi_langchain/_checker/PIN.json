@@ -2,7 +2,11 @@
  "source": "https://github.com/Curbi-Inc/curbi-check",
  "commit": "6ac9b79898b38511f9714173dde7fbccbaf98a9b",
  "files": {
-  "check-api.js": "41475439cebfc43f0bc427fc9000a96dccd1b78774e26d3841f6f72c9fd1fd88",
-  "receipts.js": "c3247e1f7874ceb0d2d308120196fbe89a23597bca17bd35c3796a5515447820"
+  "check-api.js": {
+   "sha256": "41475439cebfc43f0bc427fc9000a96dccd1b78774e26d3841f6f72c9fd1fd88"
+  },
+  "receipts.js": {
+   "sha256": "c3247e1f7874ceb0d2d308120196fbe89a23597bca17bd35c3796a5515447820"
+  }
  }
 }
