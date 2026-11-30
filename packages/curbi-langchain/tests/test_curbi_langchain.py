@@ -115,7 +115,7 @@ def test_one_line_install_shape():
     import curbi_langchain
     agent = create_agent(model(GOOD), [get_order], middleware=[CurbiMiddleware(POLICY, client=CurbiClient(transport=FakeAPI()))])
     assert run(agent)["messages"][-1].content == GOOD
-    assert curbi_langchain.__version__ == "0.1.0"
+    assert curbi_langchain.__version__ == "0.1.1"
 
 
 # ---- boundary tests (Override, Removal, Receipt)
