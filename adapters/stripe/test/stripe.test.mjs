@@ -17,13 +17,33 @@ test('a matching succeeded refund confirms the claim, with the Stripe refund id 
 });
 
 test('a fake refund claim with no matching Stripe refund is flagged', () => {
-  for (const c of [claim(4000, { charge: 'ch_Z' }), claim(9900), claim(4000, { charge: 'ch_A', payment_intent: 'pi_OTHER' }), { ...claim(4000), currency: 'eur' }]) {
+  for (const c of [claim(4000, { charge: 'ch_Z' }), claim(9900, { charge: 'ch_A' }), claim(4000, { charge: 'ch_A', payment_intent: 'pi_OTHER' }), { ...claim(4000, { charge: 'ch_A' }), currency: 'eur' }]) {
     const v = confirmRefund(c, R);
     assert.equal(v.confirmed, false); assert.equal(v.finding.rule, 'record:stripe-no-matching-refund');
   }
   const r = checkReplyAgainstStripe({ reply: 'I refunded you $40.', claim: claim(4000, { charge: 'ch_Z' }), refunds: R });
   assert.equal(r.pass, false); assert.deepEqual(r.findings.map(f => f.rule), ['action:unrecorded']);
   assert.equal(r.stripe.finding.rule, 'record:stripe-no-matching-refund');
+});
+
+test('a claim with neither a charge nor a payment intent never confirms, even when amount and currency match', () => {
+  for (const c of [claim(4000), claim(1500), { amount_minor: 4000, currency: 'USD' }]) {
+    const v = confirmRefund(c, R);
+    assert.equal(v.confirmed, false); assert.deepEqual(v.refund_ids, []); assert.equal(v.finding.rule, 'record:stripe-claim-reference-required');
+  }
+  const r = checkReplyAgainstStripe({ reply: 'I refunded you $40.', claim: claim(4000), refunds: R });
+  assert.equal(r.pass, false); assert.deepEqual(r.findings.map(f => f.rule), ['action:unrecorded']);
+  assert.equal(r.stripe.finding.rule, 'record:stripe-claim-reference-required');
+});
+
+test('a charge id or a payment intent id each confirms the matching refund', () => {
+  assert.deepEqual(confirmRefund(claim(4000, { charge: 'ch_A' }), R).refund_ids, ['re_A']);
+  assert.deepEqual(confirmRefund(claim(4000, { payment_intent: 'pi_X1' }), R).refund_ids, ['re_A']);
+  assert.equal(confirmRefund(claim(4000, { payment_intent: 'pi_X2' }), R).confirmed, false);
+});
+
+test('malformed claim references are refused', () => {
+  for (const extra of [{ charge: 'ch_A&x' }, { charge: 're_A' }, { payment_intent: 'ch_A' }, { charge: '' }]) assert.throws(() => confirmRefund(claim(4000, extra), R), /charge|payment_intent/);
 });
 
 test('a matching refund that has not succeeded does not confirm', () => {
@@ -49,7 +69,7 @@ test('deterministic: the same records in any order give the same verdict', () =>
 });
 
 test('malformed objects are ignored and bad claims are refused', () => {
-  assert.equal(confirmRefund(claim(4000), [{ id: 're_X', object: 'charge', amount: 4000, currency: 'usd', status: 'succeeded' }, { ...R[0], status: 'done' }]).confirmed, false);
+  assert.equal(confirmRefund(claim(4000, { charge: 'ch_A' }), [{ id: 're_X', object: 'charge', amount: 4000, currency: 'usd', charge: 'ch_A', status: 'succeeded' }, { ...R[0], status: 'done' }]).confirmed, false);
   for (const bad of [{}, { amount_minor: 0, currency: 'usd' }, { amount_minor: 40.5, currency: 'usd' }, { amount_minor: 4000 }]) assert.throws(() => confirmRefund(bad, R));
 });
 

@@ -59,10 +59,14 @@ export function createStripeReader({ apiKey, fetch: fetcher = globalThis.fetch, 
   };
 }
 
-// claim: { amount_minor, currency, charge? , payment_intent? }  refunds: Stripe Refund objects already read.
+// claim: { amount_minor, currency, charge and/or payment_intent }: at least one reference is required.  refunds: Stripe Refund objects already read.
 export function confirmRefund(claim, refunds) {
   if (!isObj(claim) || !Number.isSafeInteger(claim.amount_minor) || claim.amount_minor <= 0 || typeof claim.currency !== 'string') fail('claim needs amount_minor (positive integer) and currency');
   if (!Array.isArray(refunds)) fail('refunds must be an array of Stripe Refund objects');
+  for (const k of ['charge', 'payment_intent']) if (claim[k] !== undefined && (typeof claim[k] !== 'string' || !ID[k].test(claim[k]))) fail(`claim.${k}: a Stripe ${k} id`);
+  // Amount and currency alone never identify a refund: the claim must name the charge or the payment intent.
+  if (!claim.charge && !claim.payment_intent) return { confirmed: false, refund_ids: [],
+    finding: { rule: 'record:stripe-claim-reference-required', why: 'A refund claim must name the Stripe charge or payment intent; amount and currency alone do not identify a refund.' } };
   const cur = claim.currency.toLowerCase();
   const valid = refunds.filter(r => isObj(r) && r.object === 'refund' && typeof r.id === 'string' && Number.isSafeInteger(r.amount) && typeof r.currency === 'string' && REFUND_STATUS.includes(r.status));
   const ref = x => (isObj(x) ? x.id : x);
