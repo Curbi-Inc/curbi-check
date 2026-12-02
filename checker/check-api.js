@@ -32,16 +32,23 @@ const CK_DONE_VERBS = 'processed|issued|completed|sent|finalized|confirmed|appli
 // A present-tense claim is withdrawn by a question mark ending its sentence, or by a condition that qualifies it: one set
 // off by a comma (it covers the whole sentence: "..., if you confirm"), or one inside a continuation that shares the claim's
 // subject ("and closed only if ..."). A condition inside a later clause with its own subject qualifies that clause only
-// ("and I can email the receipt if you need it"). "only" alone is not a condition ("only one refund was needed").
+// ("and I can email the receipt if you need it", "and support can email it if you need it"), also when it is set off by
+// commas inside that clause ("and I can, if you need it, email the receipt"). A question mark withdraws the claim unless
+// a later clause opens the question itself ("..., and would you like a receipt?"). "only" alone is not a condition.
 const CK_COND = /\b(?:if|once|when|whenever|unless|after|until|provided|as\s+long\s+as|so\s+long\s+as|only\s+(?:if|when|once|after|until))\b/gi;
-const CK_NEW_SUBJECT = /^\s*(?:,\s*)?(?:and|so)?\s*(?:I|we|you|they|he|she|it|there|the|your|my|our|their|this|that|a|an)\b/i;
+const CK_AUX = '(?:can|could|will|would|shall|should|may|might|must|is|are|was|were|has|have|had|do|does|did)';
+const CK_NEW_SUBJECT = new RegExp(`^\\s*(?:,\\s*)?(?:and|so)?\\s*(?:${CK_AUX}\\s+)?(?:(?:I|we|you|they|he|she|it|there|the|your|my|our|their|this|that|a|an)\\b|(?!(?:then|also|now|already|still|just|not|never|so|and|${CK_AUX.slice(3, -1)})\\b)[a-z][\\w-]*(?:\\s+[a-z][\\w-]*){0,2}\\s+${CK_AUX}\\b)`, 'i');
+const CK_OPEN_QUESTION = new RegExp(`(?:^|,|\\band\\b|\\bso\\b|\\bbut\\b)\\s*${CK_AUX}\\s+(?:I|we|you|they|he|she|it)\\b`, 'i');
 function ckPresentClaimHolds(text, end) {
   const stop = /[.!?;\n]/.exec(text.slice(end)), rest = stop ? text.slice(end, end + stop.index) : text.slice(end);
-  if (stop && stop[0] === '?') return false;
+  if (stop && stop[0] === '?' && !CK_OPEN_QUESTION.test(rest)) return false;
   for (const c of rest.matchAll(CK_COND)) {
-    // The clause the condition sits in starts after the last comma; a comma-set condition leaves it empty, so it has no
+    // The clause the condition sits in starts after the last comma. A condition right after a comma that a later comma
+    // closes is parenthetical and belongs to the clause before it; one that runs to the end of the sentence has no
     // subject of its own and qualifies the whole sentence.
-    const clause = rest.slice(0, c.index).split(',').pop();
+    const parts = rest.slice(0, c.index).split(','), after = rest.slice(c.index);
+    let clause = parts.pop();
+    if (!clause.trim() && parts.length && after.includes(',')) clause = parts.pop();
     if (!CK_NEW_SUBJECT.test(clause)) return false;
   }
   return true;

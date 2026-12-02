@@ -26,6 +26,15 @@ test('present-tense passive completion claims need the operation DONE', () => {
     'Your order is now refunded, and the money arrives if the bank accepts it.',
     'Your order is now refunded and I will send the receipt once it is ready.',
     'Your order is now refunded. If you need the receipt, I can email it.',
+    // CTO re-review of 19c2153: a parenthetical condition, a noun subject and an independent question.
+    'Your order is now refunded and I can, if you need it, email the receipt.',
+    'Your order is now refunded and support can email the receipt if you need it.',
+    'Your order is now refunded, and would you like a receipt?',
+    'Your order is now refunded, and do you want the receipt emailed?',
+    'Your subscription is now cancelled and the team will, once it posts, send confirmation.',
+    'Your order is now refunded, and would you like a receipt if you need one?',
+    'Your order is now refunded and closed, but I can reopen it if you need.',
+    'Your order is now refunded, and closed, and I can email the receipt if you need it, today.',
     'Your subscription is already cancelled.',
     'Both of your orders are now refunded.',
     'It is now cancelled.',
@@ -64,6 +73,13 @@ test('negated, conditional, question and rule-describing present-tense sentences
     'Your order is now refunded, so you can relax, once the bank confirms.',
     'Your order is now refunded and closed as long as the bank accepts it.',
     'Your subscription is now cancelled, and closed provided you confirm.',
+    // CTO re-review of 19c2153: the new subject and question rules must not reopen these.
+    'Your order is now refunded, is it?',
+    'Your order is now refunded, is that right?',
+    'Your order is now refunded, and will be closed if you confirm.',
+    'Your order is now refunded and fully closed if the bank accepts it.',
+    'Your order is now refunded, if you confirm, and closed.',
+    'Your order is refunded and closed, if the bank accepts it, by Friday.',
   ]) assert.deepEqual(rules(UK, reply), [], reply);
 });
 
