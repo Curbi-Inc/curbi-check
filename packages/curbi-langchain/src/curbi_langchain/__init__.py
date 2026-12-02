@@ -5,4 +5,4 @@ from .record import boundary_record, verify_record
 
 __all__ = ["CurbiMiddleware", "CurbiBlocked", "CurbiCheckError", "CurbiClient", "curbi_verify",
            "boundary_record", "verify_record"]
-__version__ = "0.1.1"
+__version__ = "0.1.2"
