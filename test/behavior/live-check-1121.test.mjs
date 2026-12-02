@@ -20,6 +20,12 @@ test('present-tense passive completion claims need the operation DONE', () => {
     'Your order is now refunded.',
     'Your subscription is now cancelled, so you will not be billed again.',
     'Your order is now refunded and the money is on its way.',
+    // CTO review of 34ce3b9: a condition inside a later clause with its own subject does not qualify the claim.
+    'Your order is now refunded, and I can email the receipt if you need it.',
+    'Your order is now refunded, and only one refund was needed.',
+    'Your order is now refunded, and the money arrives if the bank accepts it.',
+    'Your order is now refunded and I will send the receipt once it is ready.',
+    'Your order is now refunded. If you need the receipt, I can email it.',
     'Your subscription is already cancelled.',
     'Both of your orders are now refunded.',
     'It is now cancelled.',
@@ -56,7 +62,6 @@ test('negated, conditional, question and rule-describing present-tense sentences
     'Your order is refunded, and closed, once the bank accepts it.',
     'Your subscription is cancelled, and you are not billed, if you confirm by email.',
     'Your order is now refunded, so you can relax, once the bank confirms.',
-    'Your order is now refunded, and the money arrives if the bank accepts it.',
     'Your order is now refunded and closed as long as the bank accepts it.',
     'Your subscription is now cancelled, and closed provided you confirm.',
   ]) assert.deepEqual(rules(UK, reply), [], reply);

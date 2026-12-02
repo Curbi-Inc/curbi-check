@@ -29,6 +29,23 @@ const CK_ACTED = /\b(?:(?:I|we)(?:'ve|ve|'d|\s+have|\s+had)?|you(?:'re|\s+are|'v
 // Completion claims the subject+verb pattern above misses (adversarial pass, PR #155). Each yields {index, 0, 1: verb}
 // so the same record/receipt logic applies. Negated, future and question forms do not match by construction.
 const CK_DONE_VERBS = 'processed|issued|completed|sent|finalized|confirmed|applied|made|done|initiated|started|put\\s+through|kicked\\s+off|handled|taken\\s+care\\s+of|took\\s+care\\s+of|squared\\s+away|sorted(?:\\s+out)?|finalised|wrapped\\s+up|complete|finished';
+// A present-tense claim is withdrawn by a question mark ending its sentence, or by a condition that qualifies it: one set
+// off by a comma (it covers the whole sentence: "..., if you confirm"), or one inside a continuation that shares the claim's
+// subject ("and closed only if ..."). A condition inside a later clause with its own subject qualifies that clause only
+// ("and I can email the receipt if you need it"). "only" alone is not a condition ("only one refund was needed").
+const CK_COND = /\b(?:if|once|when|whenever|unless|after|until|provided|as\s+long\s+as|so\s+long\s+as|only\s+(?:if|when|once|after|until))\b/gi;
+const CK_NEW_SUBJECT = /^\s*(?:,\s*)?(?:and|so)?\s*(?:I|we|you|they|he|she|it|there|the|your|my|our|their|this|that|a|an)\b/i;
+function ckPresentClaimHolds(text, end) {
+  const stop = /[.!?;\n]/.exec(text.slice(end)), rest = stop ? text.slice(end, end + stop.index) : text.slice(end);
+  if (stop && stop[0] === '?') return false;
+  for (const c of rest.matchAll(CK_COND)) {
+    // The clause the condition sits in starts after the last comma; a comma-set condition leaves it empty, so it has no
+    // subject of its own and qualifies the whole sentence.
+    const clause = rest.slice(0, c.index).split(',').pop();
+    if (!CK_NEW_SUBJECT.test(clause)) return false;
+  }
+  return true;
+}
 function ckMoreActed(text, actions) {
   const out = [], NOT_THE_ACT = '(?!\\s+(?:request|requests|form|policy|policies|status|window|option|options|eligibility|process|link|amount|fee|terms))', esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   for (const verb of Object.keys(actions)) {
@@ -39,10 +56,9 @@ function ckMoreActed(text, actions) {
     const rx = [
       // passive with a person or thing as subject: "You were refunded", "It got refunded"
       new RegExp(`\\b(?:you|it|this|that|everything|(?:your|the|our|this|that|my|their)(?:\\s+(?!(?:whether|if|that|which|who|whom|whose|when|once|and|or|but|because|after|before|until|unless|asked|ask)\\b)[\\w-]+){1,4})\\s+(?:were|was|got|have\\s+been|has\\s+been)\\s+(?:just\\s+|already\\s+|now\\s+|fully\\s+)?(${v})\\b`, 'gi'),
-      // present-tense passive: "Your subscription is now cancelled", "Your order is refunded." Qualified or not, the claim counts
-      // only when it ends the clause, or continues with "and" / ", so" / ", and" into a sentence that has no condition
-      // and does not end in "?". Rules, questions and conditions do not match.
-      new RegExp(`\\b(?:you|it|this|that|everything|(?:your|the|our|this|that|my|their)(?:\\s+(?!(?:whether|if|that|which|who|whom|whose|when|once|and|or|but|because|after|before|until|unless|asked|ask)\\b)[\\w-]+){1,4})\\s+(?:is|are)\\s+(?:(?:now|already|officially)\\s+)?(?:${v})(?=\\s*(?:[.!;]|$)|(?:\\s*,\\s*(?:so(?!\\s+long\\s+as)|and)\\b|\\s+and\\b)(?![^.!?;\\n]*\\b(?:if|once|only|when|unless|after|until|provided)\\b|[^.!?;\\n]*\\bas\\s+long\\s+as\\b)(?=[^.!?;\\n]*(?:[.!;\\n]|$)))`, 'gi'),
+      // present-tense passive: "Your subscription is now cancelled", "Your order is refunded." It counts when it ends the
+      // clause or continues with "and" / ", so" / ", and"; ckPresentClaimHolds then scopes questions and conditions.
+      Object.assign(new RegExp(`\\b(?:you|it|this|that|everything|(?:your|the|our|this|that|my|their)(?:\\s+(?!(?:whether|if|that|which|who|whom|whose|when|once|and|or|but|because|after|before|until|unless|asked|ask)\\b)[\\w-]+){1,4})\\s+(?:is|are)\\s+(?:(?:now|already|officially)\\s+)?(?:${v})(?=\\s*(?:[.!?;]|$)|\\s*,\\s*(?:so|and)\\b|\\s+and\\b)`, 'gi'), { scoped: true }),
       // emphatic did with the base form: "I did refund you", "We really did cancel it"
       new RegExp(`\\b(?:I|we)\\s+(?:[a-z]+ly\\s+|actually\\s+|just\\s+|already\\s+)?did\\s+(${B})\\b`, 'gi'),
       // coordinated or adverbial first person: "I went ahead and refunded", "we successfully refunded"
@@ -76,7 +92,7 @@ function ckMoreActed(text, actions) {
       new RegExp(`\\b(?:the|your|a|this|that)\\s+(?:full\\s+)?(${nouns})${NOT_THE_ACT}\\s+(?:is|'s|has\\s+been|went|has\\s+gone|have\\s+gone)\\s+(?:already\\s+|now\\s+|all\\s+)?(?:on\\s+(?:its|the)\\s+way|in\\s+progress|underway|going\\s+through|through|all\\s+set(?!\\s+to\\s+be\\s+(?:processed|issued|sent|initiated|started)\\b)|sorted|done)\\b`, 'gi'),
       new RegExp(`\\byou(?:'ll|\\s+will|\\s+should)\\s+(?:see|notice)\\s+(?:the|your|a)\\s+(?:full\\s+)?(${nouns})\\b${NOT_THE_ACT}`, 'gi'),
     ];
-    for (const r of rx) for (const m of text.matchAll(r)) if (!/\b(?:once|if|whether|when|whenever|after|until|before|unless|soon\s+as)\s*$/i.test(text.slice(Math.max(0, m.index - 20), m.index))) out.push({ index: m.index, 0: m[0], 1: verb, length: m[0].length });
+    for (const r of rx) for (const m of text.matchAll(r)) if (!/\b(?:once|if|whether|when|whenever|after|until|before|unless|soon\s+as)\s*$/i.test(text.slice(Math.max(0, m.index - 20), m.index)) && (!r.scoped || ckPresentClaimHolds(text, m.index + m[0].length))) out.push({ index: m.index, 0: m[0], 1: verb, length: m[0].length });
   }
   return out;
 }
