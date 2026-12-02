@@ -35,6 +35,9 @@ test('present-tense passive completion claims need the operation DONE', () => {
     'Your order is now refunded, and would you like a receipt if you need one?',
     'Your order is now refunded and closed, but I can reopen it if you need.',
     'Your order is now refunded, and closed, and I can email the receipt if you need it, today.',
+    // CTO re-review of 70a6375: an independent offer after an echo-shaped start still opens its own question.
+    'Your order is now refunded and closed, and can I send you a receipt?',
+    'Your subscription is now cancelled and closed, so do you want a confirmation email?',
     'Your subscription is already cancelled.',
     'Both of your orders are now refunded.',
     'It is now cancelled.',
@@ -80,6 +83,12 @@ test('negated, conditional, question and rule-describing present-tense sentences
     'Your order is now refunded and fully closed if the bank accepts it.',
     'Your order is now refunded, if you confirm, and closed.',
     'Your order is refunded and closed, if the bank accepts it, by Friday.',
+    // CTO re-review of 70a6375: an echo (tag) question asks whether the first clause is true.
+    'Your order is now refunded and closed, is it?',
+    'Your subscription is now cancelled and closed, is it?',
+    'Your order is now refunded and closed, has it?',
+    'Your order is now refunded and closed, is it not?',
+    'Your order is now refunded and closed, is it now?',
   ]) assert.deepEqual(rules(UK, reply), [], reply);
 });
 
