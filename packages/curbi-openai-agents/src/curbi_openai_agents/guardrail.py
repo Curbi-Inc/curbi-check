@@ -15,8 +15,8 @@ checker="api" (default) uses the hosted Check API (metered with an API key, publ
 checker="local" uses LocalChecker, the pinned open-source checker in embedded V8: no network, no key, $0.
 Any object with .check(policy, reply, record) also works.
 
-Errors fail closed: a check that does not complete raises CurbiCheckError out of Runner.run, never a silent pass,
-unless the deployer sets on_check_error (which returns a verdict dict to use, or None to skip the check).
+Errors fail closed: a check that does not complete, or a checker (built-in or custom) that returns None or a malformed
+result, raises CurbiCheckError out of Runner.run, never a silent pass, unless the deployer sets on_check_error (which returns a verdict dict to use, or None to skip the check).
 """
 from __future__ import annotations
 
@@ -34,6 +34,10 @@ GUARDRAIL_NAME = "curbi_check"
 
 OnFail = Literal["proceed", "trip"] | Callable[[dict], bool]
 Record = dict | Callable[[RunContextWrapper[Any], Agent[Any]], Any] | None
+
+
+def _is_verdict(result: Any) -> bool:
+    return isinstance(result, dict) and isinstance(result.get("pass"), bool) and isinstance(result.get("findings"), list)
 
 
 def reply_text(output: Any) -> str:
@@ -80,12 +84,20 @@ class CurbiGuardrail(OutputGuardrail):
     def _check(self, reply: str, record: dict | None) -> dict | None:
         try:
             if isinstance(self.checker, CurbiClient):
-                return self.checker.check(self.policy, reply, record, metered=True)
-            return self.checker.check(self.policy, reply, record)
+                result = self.checker.check(self.policy, reply, record, metered=True)
+            else:
+                result = self.checker.check(self.policy, reply, record)
+            # Every checker, built-in or custom, must return a verdict. None or a malformed result never passes.
+            if not _is_verdict(result):
+                raise CurbiCheckError(f"Curbi checker {self.source} returned no verdict: {type(result).__name__}")
+            return result
         except CurbiCheckError as e:
             if self.on_check_error is None:
                 raise
-            return self.on_check_error(e)
+            chosen = self.on_check_error(e)  # None skips this check explicitly; anything else must be a verdict
+            if chosen is not None and not _is_verdict(chosen):
+                raise CurbiCheckError("on_check_error returned neither None nor a verdict") from e
+            return chosen
 
     async def _guard(self, ctx: RunContextWrapper[Any], agent: Agent[Any], output: Any) -> GuardrailFunctionOutput:
         reply = reply_text(output)

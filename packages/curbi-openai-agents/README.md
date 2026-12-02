@@ -35,8 +35,10 @@ Whether a finding stops the run is your rule, set in one argument:
 | `callable(verdict) -> bool` | Your own rule, e.g. trip on price findings only, escalate, or log. `True` trips. |
 
 A clean reply never trips. **Fails closed:** a timeout, network error, HTTP error or malformed result raises
-`CurbiCheckError` out of `Runner.run`; it never counts as a pass. To change that, pass `on_check_error=` (return a
-verdict dict to use, or `None` to skip the check for that run).
+`CurbiCheckError` out of `Runner.run`; it never counts as a pass. The same holds for any checker, built-in or
+custom: one that returns `None` or a result without a boolean `pass` and a `findings` list raises `CurbiCheckError`,
+whatever `on_fail` is. To change that, pass `on_check_error=` (return a verdict dict to use, or `None` to skip the
+check for that run explicitly; anything else raises).
 
 ## What happened: the record
 
@@ -67,7 +69,10 @@ checked. `Runner.run` is what the tests cover; streamed runs are not tested yet.
 `curbi.openai_agents.boundary-record.v1` binds the SHA-256 of the policy, the final reply and the result. It is
 **unsigned** and is not a PAP receipt: Curbi production receipt signing is off, and the Check API does not return
 a signed receipt today. Verify it offline by replaying the same check and calling
-`verify_record(record, policy, reply, replayed_result)`.
+`verify_record(record, policy, reply, replayed_result)` with the replayed CheckResult. It returns `True` only when the
+record has exactly the boundary-record fields, `object`, `signed: false` and `scope` are the fixed values, the hashes
+bind this policy and reply, and the stored `pass`, `findings`, `record_trust` and `result_sha256` equal the replay.
+Any altered, added or missing field returns `False`. `checked_at` is the one field a replay cannot confirm.
 
 ## Tests
 

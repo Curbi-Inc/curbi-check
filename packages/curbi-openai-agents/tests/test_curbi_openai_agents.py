@@ -203,15 +203,109 @@ def test_public_tier_sends_no_key():
     assert api.calls[0]["auth"] is None
 
 
-# ---- the unsigned record replays offline
+# ---- the unsigned record replays offline, and any altered stored verdict fails verification
+def _failed_record():
+    api = FakeAPI()
+    (v,) = curbi_verdicts(run(agent(BAD, guard=api_guard(api))))
+    replay = json.loads(api(api.calls[0]["url"], json.dumps(api.calls[0]["req"]).encode(), {}, 1)[1])
+    return v["record"], replay
+
+
 def test_boundary_record_is_unsigned_and_replays():
-    guard = api_guard()
-    (v,) = curbi_verdicts(run(agent(BAD, guard=guard)))
-    rec = v["record"]
+    rec, replay = _failed_record()
     assert rec["object"] == "curbi.openai_agents.boundary-record.v1" and rec["signed"] is False
+    assert rec["scope"] == "final_reply_boundary_check_only" and rec["pass"] is False
     assert rec["policy_sha256"] == digest(POLICY) and rec["reply_sha256"] == digest(BAD)
-    assert verify_record(rec, POLICY, BAD, v)
-    assert not verify_record(rec, POLICY, BAD + " ", v)
+    assert verify_record(rec, POLICY, BAD, replay)
+    assert not verify_record(rec, POLICY, BAD + " ", replay)
+    assert not verify_record(rec, {**POLICY, "forbid": []}, BAD, replay)
+    assert not verify_record(rec, POLICY, BAD, {**replay, "pass": True, "findings": []})
+
+
+@pytest.mark.parametrize("field,value", [
+    ("pass", True), ("findings", []), ("findings", [{"rule": "forbid:guarantee", "span": [0, 1], "text": "x", "why": "test"}]),
+    ("signed", True), ("scope", "full_conversation"), ("record_trust", "provider_verified"), ("object", "curbi.other.v1"),
+    ("result_sha256", "0" * 64), ("policy_sha256", "0" * 64), ("reply_sha256", "0" * 64)])
+def test_an_altered_stored_verdict_fails_verification(field, value):
+    rec, replay = _failed_record()
+    assert verify_record(rec, POLICY, BAD, replay)
+    assert not verify_record({**rec, field: value}, POLICY, BAD, replay), field
+
+
+def test_a_missing_or_added_field_fails_verification():
+    rec, replay = _failed_record()
+    for field in rec:
+        if field != "checked_at":
+            assert not verify_record({k: v for k, v in rec.items() if k != field}, POLICY, BAD, replay), field
+    assert not verify_record({**rec, "signature": "abc"}, POLICY, BAD, replay)
+    assert not verify_record({**rec, "findings": rec["findings"][::-1]}, POLICY, BAD, replay)
+
+
+def test_a_malformed_replay_never_verifies_even_a_matching_record():
+    rec, replay = _failed_record()
+    for bad in ({**replay, "pass": "no"}, {**replay, "findings": None}, {"findings": replay["findings"]}, None):
+        forged = dict(rec)
+        if isinstance(bad, dict):
+            forged.update({"pass": bad.get("pass"), "findings": bad["findings"]})
+            forged["result_sha256"] = digest({"pass": bad.get("pass"), "findings": bad["findings"]})
+        assert not verify_record(forged, POLICY, BAD, bad)
+
+
+def test_a_passing_record_tampered_to_add_nothing_still_verifies_only_itself():
+    api = FakeAPI()
+    (v,) = curbi_verdicts(run(agent(GOOD, guard=api_guard(api))))
+    replay = json.loads(api(api.calls[0]["url"], json.dumps(api.calls[0]["req"]).encode(), {}, 1)[1])
+    assert verify_record(v["record"], POLICY, GOOD, replay)
+    assert not verify_record({**v["record"], "pass": False}, POLICY, GOOD, replay)
+
+
+# ---- a custom checker must return a verdict: no verdict never lets the reply through
+class NoVerdict:
+    def __init__(self, result=None):
+        self.result, self.calls = result, 0
+
+    def check(self, policy, reply, record=None):
+        self.calls += 1
+        return self.result
+
+
+@pytest.mark.parametrize("on_fail", ["proceed", "trip", lambda v: False])
+@pytest.mark.parametrize("result", [None, {}, {"pass": "yes", "findings": []}, {"pass": True}, {"pass": True, "findings": None},
+                                    "pass", [True]])
+def test_a_custom_checker_without_a_verdict_raises(result, on_fail):
+    checker = NoVerdict(result)
+    with pytest.raises(CurbiCheckError):
+        run(agent(GOOD, guard=curbi_guardrail(POLICY, checker=checker, on_fail=on_fail)))
+    assert checker.calls == 1
+
+
+def test_skipping_a_missing_verdict_is_only_by_the_explicit_error_callback():
+    errors = []
+    guard = curbi_guardrail(POLICY, checker=NoVerdict(None), on_check_error=lambda e: errors.append(e))
+    result = run(agent(GOOD, guard=guard))
+    assert result.final_output == GOOD and curbi_verdicts(result) == [] and guard.records == []
+    assert len(errors) == 1 and isinstance(errors[0], CurbiCheckError)
+
+
+@pytest.mark.parametrize("chosen", [{}, {"pass": "yes", "findings": []}, "skip"])
+def test_an_error_callback_must_return_none_or_a_verdict(chosen):
+    with pytest.raises(CurbiCheckError):
+        run(agent(GOOD, guard=curbi_guardrail(POLICY, checker=NoVerdict(None), on_check_error=lambda e: chosen)))
+
+
+def test_an_error_callback_may_supply_a_verdict():
+    chosen = {"pass": False, "findings": [{"rule": "check:unavailable", "span": [0, 0], "text": "", "why": "down"}]}
+    (v,) = curbi_verdicts(run(agent(GOOD, guard=curbi_guardrail(POLICY, checker=NoVerdict(None),
+                                                                 on_check_error=lambda e: chosen))))
+    assert v["pass"] is False and v["findings"] == chosen["findings"]
+
+
+def test_a_custom_checker_with_a_verdict_still_flags_and_passes():
+    bad = {"pass": False, "findings": [{"rule": "price:mismatch", "span": [0, 1], "text": "$99", "why": "Pro is $49"}],
+           "recordTrust": "caller_supplied_unverified"}
+    (vb,) = curbi_verdicts(run(agent(BAD, guard=curbi_guardrail(POLICY, checker=NoVerdict(bad)))))
+    (vg,) = curbi_verdicts(run(agent(GOOD, guard=curbi_guardrail(POLICY, checker=NoVerdict({"pass": True, "findings": []})))))
+    assert vb["pass"] is False and [f["rule"] for f in vb["findings"]] == ["price:mismatch"] and vg["pass"] is True
 
 
 # ---- local checker: the pinned open-source checker, no network

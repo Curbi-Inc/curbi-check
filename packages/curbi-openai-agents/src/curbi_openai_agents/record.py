@@ -35,12 +35,30 @@ def boundary_record(policy: dict, reply: str, result: dict) -> dict:
     }
 
 
+RECORD_FIELDS = frozenset({"object", "signed", "scope", "policy_sha256", "reply_sha256", "result_sha256", "pass",
+                           "findings", "record_trust", "checked_at"})
+
+
 def verify_record(record: dict, policy: dict, reply: str, replayed_result: dict) -> bool:
-    """Offline verification for a stranger: same policy, same reply, and a replayed check that reproduces
-    the recorded pass/findings. Returns False on any mismatch."""
-    return (
-        record.get("object") == RECORD_TYPE
-        and record.get("policy_sha256") == digest(policy)
-        and record.get("reply_sha256") == digest(reply)
-        and record.get("result_sha256") == digest({"pass": replayed_result["pass"], "findings": replayed_result["findings"]})
-    )
+    """Offline verification for a stranger: replay the same check (same policy, same reply), then pass the replayed
+    CheckResult here. True only when the record is exactly an unsigned boundary record (no field added or missing,
+    fixed object, signed False, fixed scope), its hashes bind this policy and reply, and its STORED verdict (pass,
+    findings, record_trust, result_sha256) equals the replayed one. Any altered field returns False."""
+    try:
+        if not isinstance(record, dict) or set(record) != RECORD_FIELDS:
+            return False
+        replay = {"pass": replayed_result["pass"], "findings": replayed_result["findings"]}
+        if not isinstance(replay["pass"], bool) or not isinstance(replay["findings"], list):
+            return False
+        return (
+            record["object"] == RECORD_TYPE
+            and record["signed"] is False
+            and record["scope"] == "final_reply_boundary_check_only"
+            and record["policy_sha256"] == digest(policy)
+            and record["reply_sha256"] == digest(reply)
+            and canonical({"pass": record["pass"], "findings": record["findings"]}) == canonical(replay)
+            and record["result_sha256"] == digest(replay)
+            and record["record_trust"] == replayed_result.get("recordTrust")
+        )
+    except (KeyError, TypeError, AttributeError):
+        return False
