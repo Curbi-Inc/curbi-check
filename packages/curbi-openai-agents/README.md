@@ -73,3 +73,10 @@ a signed receipt today. Verify it offline by replaying the same check and callin
 
 `pip install -e ".[test]" && pytest`: offline, driving a real `Runner.run` with a scripted model and a fake Check
 API. `CURBI_LIVE=1 pytest` adds two tests against the hosted Check API, including live/local agreement.
+
+## Release
+
+Released through `publish-python.yml` (project choice `curbi-openai-agents`) with PyPI trusted publishing, the same
+way as the other Python packages in `packages/PUBLISHING.md`: tuple `Curbi-Inc` / `curbi-check` /
+`publish-python.yml` / environment `pypi`. Add its pending publisher only after the previous project's first upload
+has converted, then dispatch selecting `curbi-openai-agents`.

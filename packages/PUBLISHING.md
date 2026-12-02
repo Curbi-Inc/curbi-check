@@ -7,7 +7,6 @@ These are new distribution candidates, not an assertion that the names are alrea
 | npm | `@curbi/vercel` | `Curbi-Inc` / `curbi-check` | `publish-npm.yml` | `npm` |
 | PyPI | `curbi-langchain` | `Curbi-Inc` / `curbi-check` | `publish-python.yml` | `pypi` |
 | PyPI | `curbi-llamaindex` | `Curbi-Inc` / `curbi-check` | `publish-python.yml` | `pypi` |
-| PyPI | `curbi-openai-agents` | `Curbi-Inc` / `curbi-check` | `publish-python.yml` | `pypi` |
 
 Commit and merge the reviewed workflows before configuring publisher trust. GitHub-hosted runners are required. Configure the matching GitHub environments with the human release owner and appropriate deployment protection before publishing. Run publishing workflows only from `main`, with the reviewed version and explicit confirmation checkbox. They build/test before handing immutable run artifacts to the publisher job; publishing identity is available only in that job. Neither workflow runs a publish on push or PR.
 
@@ -21,7 +20,7 @@ Commit and merge the reviewed workflows before configuring publisher trust. GitH
 ## PyPI
 
 1. Human signs in to pypi.org and opens account Publishing. Add the `curbi-langchain` **pending publisher** using the exact tuple above. Pending registration does not reserve the name and no API token is needed. PyPI refuses a second pending project with an identical publishing identity, so bootstrap these projects sequentially.
-2. With the protected `pypi` GitHub environment ready, dispatch `publish-python.yml` selecting `curbi-langchain`, the reviewed version, and explicit confirmation. After successful upload converts its pending publisher into an active publisher, add the `curbi-llamaindex` pending publisher with the same tuple and dispatch again selecting that project. Both wheels are built and tested on each run, but only the selected project is uploaded. Never re-upload an existing version or infer that the other project published. `curbi-openai-agents` follows the same way: add its pending publisher only after the previous project's first upload has converted, then dispatch selecting `curbi-openai-agents`.
+2. With the protected `pypi` GitHub environment ready, dispatch `publish-python.yml` selecting `curbi-langchain`, the reviewed version, and explicit confirmation. After successful upload converts its pending publisher into an active publisher, add the `curbi-llamaindex` pending publisher with the same tuple and dispatch again selecting that project. Both wheels are built and tested on each run, but only the selected project is uploaded. Never re-upload an existing version or infer that the other project published.
 3. Verify the published wheels/sdists and registry provenance by downloading into a fresh environment and rerunning framework tests. Publishing a version is distinct from preparing and testing it locally.
 
 ## Evidence and scope
