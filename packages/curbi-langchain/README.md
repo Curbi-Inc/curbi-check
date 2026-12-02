@@ -62,8 +62,9 @@ graph.add_node("curbi_verify", curbi_verify(policy))
 `curbi.langchain.boundary-record.v1` binds the SHA-256 of the policy, the final reply and the result. It is
 **unsigned**: Curbi production receipt signing is off, and the Check API does not return a signed receipt today.
 Anyone can verify it offline by replaying the same check (for example `npx @curbi/cli check --policy P --reply R`)
-and calling `verify_record(record, policy, reply, replayed_result)`. It attests to the final-reply boundary check
-only; tool-call checks are never in it.
+and calling `verify_record(record, policy, reply, replayed_result)`. The replay must include the findings, pass
+flag and `recordTrust` from the check. The verifier also checks the record fields and fixed unsigned metadata.
+Replay cannot verify the `checked_at` timestamp. The record covers only the final reply.
 
 ## Agent skill
 
@@ -72,5 +73,5 @@ at `packages/curbi-langchain/src/curbi_langchain/SKILL.md`. It tells agents when
 
 ## Tests
 
-`pip install -e ".[test]" && pytest`: 23 tests, offline, with a fake Check API. Regenerate the parity
+`pip install -e ".[test]" && pytest`: offline tests with a fake Check API. Regenerate the parity
 fixture with `node tests/build_parity.mjs <curbi-check checkout>`.

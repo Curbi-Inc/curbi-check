@@ -11,7 +11,7 @@ from langgraph.types import Command
 
 from curbi_langchain import (CurbiBlocked, CurbiCheckError, CurbiClient, CurbiMiddleware, curbi_verify,
                              verify_record)
-from curbi_langchain.record import digest
+from curbi_langchain.record import boundary_record, digest
 
 POLICY = {"prices": [{"item": "Pro", "amount": 49}],
           "forbid": [{"id": "guarantee", "phrases": ["guarantee", "guaranteed"]}],
@@ -115,7 +115,7 @@ def test_one_line_install_shape():
     import curbi_langchain
     agent = create_agent(model(GOOD), [get_order], middleware=[CurbiMiddleware(POLICY, client=CurbiClient(transport=FakeAPI()))])
     assert run(agent)["messages"][-1].content == GOOD
-    assert curbi_langchain.__version__ == "0.1.1"
+    assert curbi_langchain.__version__ == "0.1.2"
 
 
 # ---- boundary tests (Override, Removal, Receipt)
@@ -180,11 +180,33 @@ def test_receipt_attests_to_the_boundary_check_only():
 def test_record_verifies_offline_and_detects_tampering():
     m = mw(FakeAPI(), on_fail="proceed")
     run(create_agent(model(BAD), [], middleware=[m]))
-    rec, replay = m.records[0], {"pass": False, "findings": FINDINGS}
+    rec, replay = m.records[0], {"pass": False, "findings": FINDINGS, "recordTrust": "caller_supplied_unverified"}
     assert verify_record(rec, POLICY, BAD, replay)
     assert not verify_record(rec, POLICY, BAD.replace("$99", "$49"), replay)
     assert not verify_record(rec, {**POLICY, "prices": []}, BAD, replay)
     assert not verify_record(rec, POLICY, BAD, {"pass": True, "findings": []})
+
+
+@pytest.mark.parametrize("field,changed", [
+    ("object", "wrong-record"), ("signed", True), ("scope", "different-scope"),
+    ("policy_sha256", "changed"), ("reply_sha256", "changed"), ("result_sha256", "changed"),
+    ("pass", True), ("pass", 0), ("findings", []), ("findings", FINDINGS[::-1]),
+    ("record_trust", "different-trust"),
+])
+def test_record_rejects_changed_fields(field, changed):
+    replay = {"pass": False, "findings": FINDINGS, "recordTrust": "caller_supplied_unverified"}
+    rec = boundary_record(POLICY, BAD, replay)
+    assert verify_record(rec, POLICY, BAD, replay)
+    assert not verify_record({**rec, field: changed}, POLICY, BAD, replay)
+
+
+def test_record_schema_and_unsigned_timestamp():
+    replay = {"pass": True, "findings": []}
+    rec = boundary_record(POLICY, GOOD, replay)
+    for field in rec:
+        assert not verify_record({key: value for key, value in rec.items() if key != field}, POLICY, GOOD, replay)
+    assert not verify_record({**rec, "signature": "extra"}, POLICY, GOOD, replay)
+    assert verify_record({**rec, "checked_at": "2026-12-02T00:00:00+00:00"}, POLICY, GOOD, replay)
 
 
 # ---- LangGraph node with a human gate
