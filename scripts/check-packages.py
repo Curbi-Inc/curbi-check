@@ -23,7 +23,7 @@ if args.kind in ['all', 'npm']:
         assert data['files'] == files
         if args.version: assert data['version'] == args.version
 if args.kind in ['all', 'python']:
-    for directory, name in [('curbi-langchain', 'curbi-langchain'), ('llamaindex', 'curbi-llamaindex'), ('decisions-py', 'curbi-decisions')]:
+    for directory, name in [('curbi-langchain', 'curbi-langchain'), ('llamaindex', 'curbi-llamaindex'), ('decisions-py', 'curbi-decisions'), ('curbi-openai-agents', 'curbi-openai-agents')]:
         if args.package and args.package != name: continue
         data = tomllib.loads((root/'packages'/directory/'pyproject.toml').read_text())['project']
         assert data['name'] == name and data['license'] == 'MIT'
