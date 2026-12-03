@@ -1,0 +1,33 @@
+# Install as .github/workflows/gate2-corpus-run.yml in Curbi-Inc/curbi-platform (the CTO's step).
+# Replays the attack files and policy-template examples through the live metered API on the team key, one paid
+# request per policy-matched batch. RUNNER_SHA appears twice and must be the same commit. The run refuses before
+# sending anything unless the corpus holds exactly expected_cases cases. Uncertain batches are held; reconcile them
+# with gate2-draft-check (mode reconcile / resolve, owner CAIO) using the batch's dispatch ID.
+name: gate2-corpus-run
+on:
+  workflow_dispatch:
+    inputs:
+      corpus_ref:
+        description: 'Branch or commit holding the corpus'
+        type: string
+        default: deploy/production
+      expected_cases:
+        description: 'Exact number of cases to send; each delivered case is one metered check'
+        type: string
+        default: '455'
+      confirm:
+        description: 'I confirm this sends up to expected_cases metered checks, billed to the team key, as a corpus replay (not customer usage).'
+        type: boolean
+        default: false
+permissions: {contents: read, actions: read}
+jobs:
+  run:
+    if: inputs.confirm
+    uses: Curbi-Inc/curbi-check/.github/workflows/gate2-corpus-runner.yml@RUNNER_SHA
+    with:
+      producer_sha: RUNNER_SHA
+      environment: gate2-dogfood
+      corpus_ref: ${{ inputs.corpus_ref }}
+      corpus_paths: revenue-engine/claimcheck-web-v14/attacks,revenue-engine/claimcheck-web-v14/policies
+      expected_cases: ${{ inputs.expected_cases }}
+    secrets: inherit

@@ -73,3 +73,24 @@ written before it is posted, becomes exactly one metered check on the team key.
   `expiresAt` is reported `expired`, since `/complete` refuses it. Reservations must be retained at least as long as
   the producer's 90-day log. No retired key is re-enabled.
 - Dispatches run one at a time (`concurrency: gate2-draft-producer`). Results are unsigned and not PAP receipts.
+
+## Gate 2 paid corpus runner
+
+`src/corpus.mjs`, `corpus.mjs` (CLI), `corpus-action/`, `.github/workflows/gate2-corpus-runner.yml` (reusable) and
+`workflow/corpus-caller.yml` (the dispatch workflow to install in the private repo). It replays `curbi.regression`
+suites (the attack files and policy-template examples) through the live metered API on the team key.
+
+- **Batches:** read and validated exactly as `curbi-check-action` v1.0.0 does; one policy per request, at most 50 cases
+  and 64 KiB, bodies byte-identical to the action's. Production's corpus at `3a24842` plans to 455 cases
+  (351 attacks + 104 policy templates) in 18 paid requests. The run refuses before sending unless the corpus holds
+  exactly `expected_cases` cases, and refuses byte-identical batches in two files.
+- **Key and idempotency:** `CURBI_TEAM_DOGFOOD_KEY` from `gate2-dogfood` on every request, with
+  `Idempotency-Key` = `dsp_` + 56 hex of SHA-256 over the exact request bytes: the same batch is always the same
+  key (a retry replays its reservation; a rerun of a delivered batch sends nothing), any edit is a new key.
+- **One protected job per batch** (`max-parallel: 4`, far below 600 requests/min): read that batch's log, record and
+  upload the intent (`gate2-intent-<id>`) **before** the POST, send, upload the outcome (`gate2-dispatch-<id>`).
+  An interrupted or unconfirmed batch is **held** on every later run, under any key, until reconciled with
+  `gate2-draft-check` (mode reconcile / resolve, owner CAIO), under the same original-scope rules as drafts.
+- Every log entry says `source: corpus-replay`: these are paid replays of test fixtures, not customer usage and not
+  team drafts. Verdict drift against the suite's expectations is reported per batch and never affects billing.
+

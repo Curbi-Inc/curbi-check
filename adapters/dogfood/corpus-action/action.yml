@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: MIT
+# One paid corpus batch: read this dispatch ID's log -> record the intent -> upload it -> only then send the one
+# paid request -> upload the outcome. Artifacts use the draft producer's names (gate2-intent-<id>, gate2-dispatch-<id>),
+# so gate2-draft-check's reconcile/resolve modes work for corpus dispatch IDs too. The key is never echoed.
+name: Curbi Gate 2 corpus batch
+description: One authenticated, idempotent, policy-matched paid batch from a curbi.regression corpus.
+inputs:
+  root: {description: 'Corpus checkout directory', required: true}
+  paths: {description: 'Comma-separated corpus directories, relative to root', required: true}
+  index: {description: 'Batch index from the plan', required: true}
+  expect-id: {description: 'Dispatch ID the plan gave this batch', required: true}
+  runner-rev: {description: '40-hex curbi-check commit', required: true}
+  corpus-rev: {description: '40-hex corpus commit', required: true}
+  api-key: {description: 'CURBI_TEAM_DOGFOOD_KEY from the protected environment', required: false, default: ''}
+  github-token: {description: 'Token with actions:read', required: true}
+  api: {description: 'Check API origin', required: false, default: 'https://api.curbi.io'}
+outputs:
+  outcome: {description: 'delivered | duplicate | refused | uncertain | held | error', value: '${{ steps.out.outputs.outcome }}'}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with: {node-version: '22'}
+    - name: Read the reconciliation log for this dispatch ID
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        ID: ${{ inputs.expect-id }}
+        ACTOR: ${{ github.actor }}
+        TRIGGERING: ${{ github.triggering_actor }}
+        WORK: ${{ runner.temp }}/gate2
+      run: |
+        set -euo pipefail
+        if [ "$ACTOR" != "$TRIGGERING" ]; then echo "::error::run triggered by $TRIGGERING on behalf of $ACTOR; the dispatcher must run it"; exit 2; fi
+        [[ "$ID" =~ ^dsp_[a-f0-9]{56}$ ]] || { echo "::error::bad dispatch ID"; exit 2; }
+        mkdir -p "$WORK"; : > "$WORK/prior.jsonl"
+        list() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$1&per_page=100" --jq '.artifacts[] | select(.expired == false) | [.created_at, .id] | @tsv'; }
+        art=$( { list "gate2-dispatch-$ID"; list "gate2-intent-$ID"; } | sort | tail -1 | cut -f2)
+        if [ -n "$art" ]; then
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$art/zip" > "$WORK/prior.zip"
+          unzip -p "$WORK/prior.zip" gate2-dispatch.jsonl > "$WORK/prior.jsonl"
+          echo "prior log: artifact $art, $(wc -l < "$WORK/prior.jsonl") entries"
+        else echo "prior log: none"; fi
+    - name: Record the intent before any request
+      id: intent
+      shell: bash
+      env:
+        C: ${{ github.action_path }}/../corpus.mjs
+        ROOT: ${{ inputs.root }}
+        PATHS: ${{ inputs.paths }}
+        INDEX: ${{ inputs.index }}
+        ID: ${{ inputs.expect-id }}
+        RUNNER: ${{ inputs.runner-rev }}
+        CORPUS: ${{ inputs.corpus-rev }}
+        ACTOR: ${{ github.actor }}
+        ACTOR_ID: ${{ github.actor_id }}
+        ATTEMPT: ${{ github.run_id }}.${{ github.run_attempt }}
+        CURBI_TEAM_DOGFOOD_KEY: ${{ inputs.api-key }}
+        WORK: ${{ runner.temp }}/gate2
+      run: |
+        set -uo pipefail
+        out=$(node "$C" intent --root "$ROOT" --paths "$PATHS" --index "$INDEX" --expect-id "$ID" --attempt "$ATTEMPT" \
+          --dispatcher-login "$ACTOR" --dispatcher-id "$ACTOR_ID" --runner-rev "$RUNNER" --corpus-rev "$CORPUS" \
+          --log-in "$WORK/prior.jsonl" --log-out "$WORK/gate2-dispatch.jsonl" 2> "$WORK/intent.err")
+        code=$?; cat "$WORK/intent.err" >&2
+        if [ $code -ne 0 ]; then
+          if grep -q '^reconcile_first:' "$WORK/intent.err"; then echo "next=held" >> "$GITHUB_OUTPUT"; exit 0; fi
+          exit $code
+        fi
+        echo "$out"; echo "$out" >> "$GITHUB_OUTPUT"
+    - name: Persist the intent (the paid request is not sent unless this upload succeeds)
+      if: steps.intent.outputs.next == 'send'
+      uses: actions/upload-artifact@v4
+      with:
+        name: gate2-intent-${{ inputs.expect-id }}
+        path: ${{ runner.temp }}/gate2/gate2-dispatch.jsonl
+        retention-days: 90
+        if-no-files-found: error
+    - name: Send the one paid batch
+      id: send
+      if: steps.intent.outputs.next == 'send'
+      shell: bash
+      env:
+        C: ${{ github.action_path }}/../corpus.mjs
+        ROOT: ${{ inputs.root }}
+        PATHS: ${{ inputs.paths }}
+        INDEX: ${{ inputs.index }}
+        ID: ${{ inputs.expect-id }}
+        RUNNER: ${{ inputs.runner-rev }}
+        CORPUS: ${{ inputs.corpus-rev }}
+        ACTOR: ${{ github.actor }}
+        ACTOR_ID: ${{ github.actor_id }}
+        ATTEMPT: ${{ github.run_id }}.${{ github.run_attempt }}
+        CURBI_TEAM_DOGFOOD_KEY: ${{ inputs.api-key }}
+        CURBI_API: ${{ inputs.api }}
+        WORK: ${{ runner.temp }}/gate2
+      run: |
+        set +e -uo pipefail
+        node "$C" send --root "$ROOT" --paths "$PATHS" --index "$INDEX" --expect-id "$ID" --attempt "$ATTEMPT" \
+          --dispatcher-login "$ACTOR" --dispatcher-id "$ACTOR_ID" --runner-rev "$RUNNER" --corpus-rev "$CORPUS" \
+          --log-in "$WORK/gate2-dispatch.jsonl" --log-out "$WORK/gate2-dispatch.jsonl" --summary "$WORK/summary.md"
+        echo "code=$?" >> "$GITHUB_OUTPUT"
+    - name: Outcome
+      id: out
+      if: always()
+      shell: bash
+      env:
+        NEXT: ${{ steps.intent.outputs.next }}
+        CODE: ${{ steps.send.outputs.code }}
+        ID: ${{ inputs.expect-id }}
+        WORK: ${{ runner.temp }}/gate2
+      run: |
+        set -uo pipefail
+        [ -f "$WORK/summary.md" ] && cat "$WORK/summary.md" >> "$GITHUB_STEP_SUMMARY"
+        case "$NEXT:$CODE" in
+          skip:*) o=duplicate ;; held:*) o=held ;; send:0) o=delivered ;; send:3) o=refused ;; send:4) o=uncertain ;; *) o=error ;;
+        esac
+        [ "$o" = held ] && echo "Batch \`$ID\` is held: an earlier submission has no confirmed outcome. Reconcile it before it can be sent." >> "$GITHUB_STEP_SUMMARY"
+        echo "outcome=$o" >> "$GITHUB_OUTPUT"; echo "outcome: $o"
+        case "$o" in delivered|duplicate) exit 0 ;; *) exit 1 ;; esac
+    - name: Keep the reconciliation log
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: gate2-dispatch-${{ inputs.expect-id }}
+        path: ${{ runner.temp }}/gate2/gate2-dispatch.jsonl
+        retention-days: 90
+        if-no-files-found: ignore

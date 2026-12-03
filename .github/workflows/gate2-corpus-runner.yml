@@ -1,0 +1,71 @@
+# Gate 2 paid corpus runner (reusable). Called from the private repo's dispatch workflow
+# (adapters/dogfood/workflow/corpus-caller.yml), pinned to one curbi-check commit for both `uses:` and producer_sha.
+# plan: reads the corpus at an exact commit and refuses unless it holds exactly expected_cases cases. batch: one job
+# per policy-matched batch, in the caller's protected environment, each sending one paid request with
+# Idempotency-Key = its request-bound dispatch ID, after its intent is persisted. At most 4 batches run at once
+# (18 requests for the 455-case corpus, far below the 600/min key limit).
+name: gate2-corpus-runner
+on:
+  workflow_call:
+    inputs:
+      producer_sha: {type: string, required: true, description: 'Exact curbi-check commit; must equal the @ref in uses:'}
+      environment: {type: string, required: true, description: 'Protected environment holding CURBI_TEAM_DOGFOOD_KEY'}
+      corpus_ref: {type: string, required: true, description: 'Branch or commit of the caller repo holding the corpus'}
+      corpus_paths: {type: string, required: true, description: 'Comma-separated corpus directories'}
+      expected_cases: {type: string, required: true, description: 'The run refuses unless the corpus holds exactly this many cases'}
+    secrets:
+      CURBI_TEAM_DOGFOOD_KEY: {required: false}
+permissions: {contents: read, actions: read}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      corpus_rev: ${{ steps.rev.outputs.sha }}
+    steps:
+      - name: Runner revision must be an exact commit
+        env: {SHA: '${{ inputs.producer_sha }}', N: '${{ inputs.expected_cases }}'}
+        run: |
+          [[ "$SHA" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::producer_sha must be a 40-hex commit"; exit 2; }
+          [[ "$N" =~ ^[1-9][0-9]{0,4}$ ]] || { echo "::error::expected_cases must be a positive integer"; exit 2; }
+      - uses: actions/checkout@v4
+        with: {ref: '${{ inputs.corpus_ref }}', path: corpus, persist-credentials: false}
+      - id: rev
+        run: echo "sha=$(git -C corpus rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with: {repository: Curbi-Inc/curbi-check, ref: '${{ inputs.producer_sha }}', path: curbi-check, persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - id: plan
+        env: {PATHS: '${{ inputs.corpus_paths }}', N: '${{ inputs.expected_cases }}'}
+        run: |
+          set -euo pipefail
+          node curbi-check/adapters/dogfood/corpus.mjs plan --root corpus --paths "$PATHS" --expected-cases "$N" --matrix "$RUNNER_TEMP/matrix.json" | tee "$RUNNER_TEMP/plan.txt"
+          { echo '### Gate 2 corpus plan'; echo '```'; cat "$RUNNER_TEMP/plan.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "matrix=$(cat "$RUNNER_TEMP/matrix.json")" >> "$GITHUB_OUTPUT"
+  batch:
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    strategy:
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+      max-parallel: 4
+      fail-fast: false
+    # Never two runs of the same batch at once, across workflow runs.
+    concurrency: {group: 'gate2-${{ matrix.dispatch_id }}', cancel-in-progress: false}
+    name: batch ${{ matrix.index }} (${{ matrix.count }} cases, ${{ matrix.file }})
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ needs.plan.outputs.corpus_rev }}', path: corpus, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {repository: Curbi-Inc/curbi-check, ref: '${{ inputs.producer_sha }}', path: curbi-check, persist-credentials: false}
+      - uses: ./curbi-check/adapters/dogfood/corpus-action
+        with:
+          root: corpus
+          paths: ${{ inputs.corpus_paths }}
+          index: ${{ matrix.index }}
+          expect-id: ${{ matrix.dispatch_id }}
+          runner-rev: ${{ inputs.producer_sha }}
+          corpus-rev: ${{ needs.plan.outputs.corpus_rev }}
+          api-key: ${{ secrets.CURBI_TEAM_DOGFOOD_KEY }}
+          github-token: ${{ github.token }}

@@ -50,7 +50,7 @@ export const CONSENT_TEXT = 'I am submitting this draft myself, before posting i
 export const CONSENT_SHA256 = sha256(CONSENT_TEXT);
 // Statuses where the contract and the paid gate show the reply was not checked and nothing was reserved.
 // 409 (idempotency conflict) and 5xx are not here: they can follow an earlier reservation, so they are uncertain.
-const REFUSED = new Set([400, 401, 403, 405, 413, 415, 429]);
+export const REFUSED = new Set([400, 401, 403, 405, 413, 415, 429]);
 
 export class DispatchError extends Error {
   constructor(code, message) { super(message); this.code = code; }

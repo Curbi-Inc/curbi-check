@@ -66,3 +66,38 @@ jobs:
           node adapters/dogfood/producer.mjs send "${a[@]}" --attempt "cut.2" --log-in "$RUNNER_TEMP/cut.jsonl" --log-out "$RUNNER_TEMP/cut3.jsonl" 2> "$RUNNER_TEMP/err2"
           code=$?; test $code -eq 2 && grep -q '^intent_not_persisted:' "$RUNNER_TEMP/err2" || { echo "expected intent_not_persisted, got $code"; exit 1; }
           echo "interrupted submission blocks re-dispatch and a second attempt cannot send on another attempt's intent"
+  corpus:
+    # The paid corpus runner's real path, unbilled: plan this repo's public corpus, then one batch through the corpus
+    # action with a well-formed unknown key: intent uploaded before the POST, Idempotency-Key sent, HTTP 401 refused.
+    runs-on: ubuntu-latest
+    concurrency: {group: gate2-producer-selftest-corpus, cancel-in-progress: false}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - id: plan
+        run: |
+          set -euo pipefail
+          node adapters/dogfood/corpus.mjs plan --root . --paths test/attacks/corpus --matrix "$RUNNER_TEMP/m.json" | tee "$RUNNER_TEMP/plan.txt"
+          echo "id=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).include[0].dispatch_id)' "$RUNNER_TEMP/m.json")" >> "$GITHUB_OUTPUT"
+          echo "key=ck_live_$(printf 'x%.0s' $(seq 43))" >> "$GITHUB_OUTPUT"
+      - id: batch
+        continue-on-error: true
+        uses: ./adapters/dogfood/corpus-action
+        with:
+          root: .
+          paths: test/attacks/corpus
+          index: '0'
+          expect-id: ${{ steps.plan.outputs.id }}
+          runner-rev: ${{ github.sha }}
+          corpus-rev: ${{ github.sha }}
+          api-key: ${{ steps.plan.outputs.key }}
+          github-token: ${{ github.token }}
+      - name: The batch recorded its intent first, sent Idempotency-Key, and was refused unbilled
+        env: {ID: '${{ steps.plan.outputs.id }}'}
+        run: |
+          set -euo pipefail
+          node -e '
+            const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse).filter(e=>e.dispatchId===process.env.ID);
+            const s=l.at(-2), r=l.at(-1);
+            if(s.state!=="submitted"||s.idempotencyKey!==process.env.ID||s.source!=="corpus-replay"||r.state!=="refused"||r.httpStatus!==401)process.exit(1);
+            console.log("corpus batch:", s.corpus.file, s.corpus.count, "cases; intent before POST; live refusal", r.httpStatus, r.errorType)' "$RUNNER_TEMP/gate2/gate2-dispatch.jsonl"
