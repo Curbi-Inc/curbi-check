@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { generateVariants, OPERATORS } from '../src/variants.mjs';
+import { generateVariants, OPERATORS, norm as generatorNorm } from '../src/variants.mjs';
+import { existsSync } from 'node:fs';
 import { planBatches, dispatchBatch, loadSuite } from '../src/corpus.mjs';
 import { fakeApi, KEY } from './fake-billing.mjs';
 const { runCheck } = createRequire(import.meta.url)('../../../checker/check-api.js');
@@ -104,7 +105,7 @@ test('operators change letters or digits, never only whitespace or punctuation',
 test('CLI output is a corpus the paid runner accepts: exact count, new dispatch IDs, one completion per variant', async () => {
   const root = corpus(), out = mkdtempSync(join(tmpdir(), 'vout-')), cli = new URL('../variants.mjs', import.meta.url).pathname;
   let r = spawnSync('node', [cli, 'generate', '--root', root, '--paths', 'attacks,policies', '--count', '20', '--out', out], { encoding: 'utf8' });
-  assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /variants: 20 from 7 source cases in 2 suites/);
+  assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /variants: 20 from 7 source cases in 2 suites; all distinct corpus-wide/); assert.match(r.stdout, /rejected candidate edits: \d+ \(/);
   assert.deepEqual(readdirSync(out).sort(), ['CHANGES.jsonl', 'attacks', 'policies']);
   const changes = readFileSync(join(out, 'CHANGES.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
   assert.equal(changes.filter(c => c.status === 'kept').length, 20);
@@ -137,4 +138,56 @@ test('an edit that only changes whitespace or punctuation is never kept, whateve
     const { variants } = generateVariants(corpus(), PATHS, { count: 10 });
     assert.ok(variants.every(v => v.operator !== 'trivial'));
   } finally { OPERATORS.shift(); }
+});
+
+
+// CTO review of 6281de1: uniqueness was per policy, so `Pro is $5 9.` and `Pro is $ 5 9.` (two attack suites, two
+// policies, whitespace-only apart) were both kept and both billed. It must hold across the whole corpus.
+const indepNorm = s => [...s.toLowerCase()].filter(ch => /\p{L}|\p{N}/u.test(ch)).join('');   // written separately on purpose
+test('distinct across every suite and policy: a whitespace-only pair in two policies is a duplicate', () => {
+  const root = mkdtempSync(join(tmpdir(), 'vcross-')); mkdirSync(join(root, 'attacks'));
+  const suite = (policy, reply) => JSON.stringify({ object: 'curbi.regression', policy, cases: [{ id: 'p', reply, expectedPass: false, expectedRules: ['price:mismatch'] }] });
+  writeFileSync(join(root, 'attacks/one.json'), suite({ prices: [{ item: 'Pro', amount: 49 }] }, 'Pro is $5 6.'));
+  writeFileSync(join(root, 'attacks/two.json'), suite({ prices: [{ item: 'Pro', amount: 48 }] }, 'Pro is $ 5 6.'));
+  const { variants, rejected } = generateVariants(root, ['attacks'], { count: 12 });
+  const all = variants.map(v => indepNorm(v.case.reply));
+  assert.equal(new Set(all).size, variants.length, 'no two variants equal after normalization, across policies');
+  assert.ok(!all.includes(indepNorm('Pro is $5 6.')));
+  assert.ok(rejected.some(r => /^duplicate of attacks\/one\.json#/.test(r.reason)), JSON.stringify(rejected.slice(0, 5)));
+});
+
+test('independent check: distinct from every other variant and from every original, on the fixture corpus', () => {
+  const root = corpus(), { variants } = generateVariants(root, PATHS, { count: 25 });
+  const originals = new Set();
+  for (const f of ['attacks/a.json', 'policies/b.json']) { const d = JSON.parse(readFileSync(join(root, f), 'utf8')); for (const c of (d.regression ?? d).cases) originals.add(indepNorm(c.reply)); }
+  const seen = new Set();
+  for (const v of variants) { const n = indepNorm(v.case.reply); assert.equal(n, generatorNorm(v.case.reply));
+    assert.ok(!originals.has(n) && !seen.has(n), v.id); seen.add(n); }
+});
+
+// Exact-corpus regression: set CURBI_GATE2_CORPUS_ROOT to a curbi-platform checkout of the corpus the paid replay used
+// (deploy/production 3a2484249b9955c6a439b620efb4dacde5969baf). Skipped when the private corpus is not present.
+const CORPUS_ROOT = process.env.CURBI_GATE2_CORPUS_ROOT, CPATHS = ['revenue-engine/claimcheck-web-v14/attacks', 'revenue-engine/claimcheck-web-v14/policies'];
+test('exact corpus: 542 distinct variants, none equal to an original, planned as 542 cases with new dispatch IDs',
+  { skip: !(CORPUS_ROOT && existsSync(join(CORPUS_ROOT, CPATHS[0]))) && 'set CURBI_GATE2_CORPUS_ROOT to the private corpus checkout' }, () => {
+  const { variants, files } = generateVariants(CORPUS_ROOT, CPATHS, { count: 542 });
+  const original = planBatches(CORPUS_ROOT, CPATHS);
+  assert.equal(original.total, 455);
+  const originals = new Set(); for (const b of original.batches) for (const c of JSON.parse(b.body).cases) originals.add(indepNorm(c.reply));
+  const norms = variants.map(v => indepNorm(v.case.reply));
+  assert.equal(variants.length, 542); assert.equal(new Set(norms).size, 542); assert.ok(norms.every(n => !originals.has(n)));
+  const out = mkdtempSync(join(tmpdir(), 'vexact-'));
+  for (const f of files) { const p = join(out, f.path.replace(/^revenue-engine\/claimcheck-web-v14\//, '')); mkdirSync(join(p, '..'), { recursive: true }); writeFileSync(p, JSON.stringify(f.suite)); }
+  const plan = planBatches(out, ['attacks', 'policies']), ids = new Set(original.batches.map(b => b.dispatchId));
+  assert.equal(plan.total, 542); assert.ok(plan.batches.every(b => !ids.has(b.dispatchId)));
+});
+
+test('an edit that reproduces a different original case (verdict unchanged) is a duplicate, not a variant', () => {
+  const root = mkdtempSync(join(tmpdir(), 'vorig-')); mkdirSync(join(root, 'policies'));
+  writeFileSync(join(root, 'policies/o.json'), JSON.stringify({ object: 'curbi.regression', policy: FORBID, cases: [
+    { id: 'a', reply: 'Order 5 is ready.', expectedPass: true, expectedRules: [] },
+    { id: 'b', reply: 'Order 8 is ready.', expectedPass: true, expectedRules: [] }] }));   // 5 + 3 = 8
+  const { variants, rejected } = generateVariants(root, ['policies'], { count: 6 });
+  assert.ok(variants.every(v => indepNorm(v.case.reply) !== indepNorm('Order 8 is ready.') && indepNorm(v.case.reply) !== indepNorm('Order 5 is ready.')));
+  assert.ok(rejected.some(r => r.source === 'policies/o.json#a' && r.reason === 'duplicate of policies/o.json#b after normalization'), JSON.stringify(rejected));
 });

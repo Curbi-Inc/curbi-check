@@ -16,7 +16,7 @@ import { loadSuite } from './corpus.mjs';
 import { sha256, DispatchError } from './producer.mjs';
 const { runCheck } = createRequire(import.meta.url)('../../../checker/check-api.js');
 
-export const GENERATOR = 'curbi.dogfood.gate2-corpus-variants.v1';
+export const GENERATOR = 'curbi.dogfood.gate2-corpus-variants.v2';
 const NAMES = ['Maya', 'Omar', 'Lena', 'Ravi', 'Sofia', 'Kenji', 'Amara', 'Tomas', 'Priya', 'Diego', 'Hana', 'Felix', 'Zara', 'Ivan', 'Noor', 'Ezra'];
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -49,7 +49,7 @@ export const OPERATORS = [
     return { reply: `${r}${/[.!?]$/.test(r.trim()) ? '' : '.'} Thanks, ${to}.`, changed: { kind: 'name', from: null, to, where: 'sign-off' } }; }],
 ];
 
-const norm = s => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+export const norm = s => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const verdict = (policy, c) => { const r = runCheck({ policy, reply: c.reply, ...(c.record ? { record: c.record } : {}) });
   if (r.error) throw new DispatchError('checker', r.error); return JSON.stringify([r.pass, [...new Set(r.findings.map(f => f.rule))].sort()]); };
 
@@ -70,9 +70,10 @@ export function generateVariants(root, paths, { count }) {
   const src = suites(root, paths), sources = [];
   for (const { file, suite, sha } of src) suite.cases.forEach((c, i) => sources.push({ file, sha, suite, case: { ...c, id: c.id ?? String(i) },
     verdict: verdict(suite.policy, c), seed: parseInt(sha256(`${file}:${c.id ?? i}`).slice(0, 6), 16) }));
-  // Distinctness: per policy, no variant may repeat a reply of any original or of any other variant.
-  const taken = new Map(), key = (s, reply) => `${sha256(s.suite.policy)}:${norm(reply)}`;
-  for (const s of sources) taken.set(key(s, s.case.reply), `${s.file}#${s.case.id}`);
+  // Distinctness is corpus-wide, across every suite and policy: after normalization (case, whitespace and
+  // punctuation removed) no variant may repeat any of the original replies or any other variant.
+  const taken = new Map(), key = (_s, reply) => norm(reply);
+  for (const s of sources) if (!taken.has(key(s, s.case.reply))) taken.set(key(s, s.case.reply), `${s.file}#${s.case.id}`);
   const variants = [], rejected = [], perSource = new Map();
   for (let round = 0; variants.length < count && round < 50; round++) {
     let progressed = false;
@@ -81,10 +82,13 @@ export function generateVariants(root, paths, { count }) {
       for (let tries = 0; tries < OPERATORS.length * 3; tries++) {
         const n = perSource.get(s) ?? 0, slot = n + tries, [op, fn] = OPERATORS[slot % OPERATORS.length], k = Math.floor(slot / OPERATORS.length) + round;
         const edit = fn(s.case.reply, k, s.seed);
-        if (!edit || edit.reply.length > 4000 || norm(edit.reply) === norm(s.case.reply)) continue;
-        if (taken.has(key(s, edit.reply))) continue;
+        if (!edit) continue;
+        const src = `${s.file}#${s.case.id}`;
+        if (edit.reply.length > 4000) { rejected.push({ source: src, operator: op, changed: edit.changed, reason: 'reply over 4,000 characters' }); continue; }
+        if (norm(edit.reply) === norm(s.case.reply)) { rejected.push({ source: src, operator: op, changed: edit.changed, reason: 'only whitespace or punctuation changed' }); continue; }
+        if (taken.has(key(s, edit.reply))) { rejected.push({ source: src, operator: op, changed: edit.changed, reason: `duplicate of ${taken.get(key(s, edit.reply))} after normalization` }); continue; }
         const v = { ...s.case, reply: edit.reply };
-        if (verdict(s.suite.policy, v) !== s.verdict) { rejected.push({ source: `${s.file}#${s.case.id}`, operator: op, changed: edit.changed, reason: 'verdict would change' }); continue; }
+        if (verdict(s.suite.policy, v) !== s.verdict) { rejected.push({ source: src, operator: op, changed: edit.changed, reason: 'verdict would change' }); continue; }
         const seq = variants.filter(x => x.sourceFile === s.file && x.sourceId === s.case.id).length + 1;
         const id = `${s.case.id.slice(0, 48)}~v${seq}${op[0]}`;
         taken.set(key(s, edit.reply), `${s.file}#${id}`);

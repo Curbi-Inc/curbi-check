@@ -106,11 +106,14 @@ the API. It reads the same suites the paid corpus runner reads and writes edited
 - **No guessed expectations:** a variant is kept only if the pinned checker gives it exactly the source case's verdict
   and rule set; it inherits the source's `expectedPass`/`expectedRules`. Edits that would change the verdict are
   rejected and logged.
-- **Distinct:** per policy, no variant repeats (case- and punctuation-insensitively) an original or another variant.
+- **Distinct corpus-wide:** across every suite and policy, after normalization (case, whitespace and punctuation
+  removed), no variant repeats any original reply or any other variant. Rejected candidates are logged with the reason
+  (verdict would change, duplicate of which case, whitespace/punctuation only).
 - **Spread:** round-robin, one variant per source case per round, across every suite; exactly `--count` variants, or it
   refuses rather than pad. Output: `<out>/<corpus dir>/<suite>.variants.json` and `CHANGES.jsonl` (source case,
   operator, change, reply hash; and every rejected edit).
-- Production's corpus at `3a24842` yields 542 variants from 455 cases in 18 suites (names 450, numbers 77, products
-  11, dates 3, places 1; 42 edits rejected), which the runner plans as 542 cases in 20 paid requests, none sharing a
-  dispatch ID with the original corpus. Generated variants are team-paid test fixtures, not customer usage.
+- Production's corpus at `3a24842` yields 542 variants from 455 cases in 18 suites, all distinct corpus-wide
+  (names 452, numbers 75, products 11, dates 3, places 1), which the runner plans as 542 cases in 20 paid requests,
+  none sharing a dispatch ID with the original corpus. `CURBI_GATE2_CORPUS_ROOT=<curbi-platform checkout> npm test`
+  runs this as an exact-corpus regression. Generated variants are team-paid test fixtures, not customer usage.
 
