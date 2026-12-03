@@ -1,0 +1,50 @@
+# Gate 2 authenticated draft producer (reusable). Called from the private repo's dispatch workflow
+# (adapters/dogfood/workflow/caller.yml), pinned to an exact curbi-check commit for both `uses:` and producer_sha.
+# The job runs in the caller's protected environment, so CURBI_TEAM_DOGFOOD_KEY comes from that environment.
+name: gate2-draft-producer
+on:
+  workflow_call:
+    inputs:
+      producer_sha: {type: string, required: true, description: 'Exact curbi-check commit; must equal the @ref in uses:'}
+      environment: {type: string, required: true, description: 'Protected environment holding CURBI_TEAM_DOGFOOD_KEY'}
+      mode: {type: string, required: false, default: submit}
+      draft: {type: string, required: false, default: ''}
+      role: {type: string, required: false, default: ''}
+      consent: {type: boolean, required: false, default: false}
+      dispatch_id: {type: string, required: false, default: ''}
+      resolution: {type: string, required: false, default: ''}
+      evidence: {type: string, required: false, default: ''}
+    secrets:
+      CURBI_TEAM_DOGFOOD_KEY: {required: false}
+    outputs:
+      dispatch_id: {value: '${{ jobs.produce.outputs.dispatch_id }}'}
+      outcome: {value: '${{ jobs.produce.outputs.outcome }}'}
+permissions: {contents: read, actions: read}
+jobs:
+  produce:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    # One dispatch at a time, so two runs can never both read "no prior log" for the same draft.
+    concurrency: {group: gate2-draft-producer, cancel-in-progress: false}
+    outputs:
+      dispatch_id: ${{ steps.p.outputs.dispatch-id }}
+      outcome: ${{ steps.p.outputs.outcome }}
+    steps:
+      - name: Producer revision must be an exact commit
+        env: {SHA: '${{ inputs.producer_sha }}'}
+        run: '[[ "$SHA" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::producer_sha must be a 40-hex commit"; exit 2; }'
+      - uses: actions/checkout@v4
+        with: {repository: Curbi-Inc/curbi-check, ref: '${{ inputs.producer_sha }}', path: curbi-check, persist-credentials: false}
+      - id: p
+        uses: ./curbi-check/adapters/dogfood/action
+        with:
+          mode: ${{ inputs.mode }}
+          draft: ${{ inputs.draft }}
+          role: ${{ inputs.role }}
+          consent: ${{ inputs.consent }}
+          producer-rev: ${{ inputs.producer_sha }}
+          api-key: ${{ secrets.CURBI_TEAM_DOGFOOD_KEY }}
+          github-token: ${{ github.token }}
+          dispatch-id: ${{ inputs.dispatch_id }}
+          resolution: ${{ inputs.resolution }}
+          evidence: ${{ inputs.evidence }}

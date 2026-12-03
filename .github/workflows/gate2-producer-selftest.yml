@@ -1,0 +1,47 @@
+# Exercises the Gate 2 producer's real trigger path in Actions without a metered key and without billing:
+# GitHub identity, consent, the stable dispatch ID, the artifact log lookup, a dry-run submission and its uploaded
+# reconciliation log; then one live call with a deliberately invalid key, which must be refused (HTTP 401) and logged.
+name: gate2-producer-selftest
+on:
+  push:
+    paths: ['adapters/dogfood/**', '.github/workflows/gate2-*.yml', 'checker/**']
+  workflow_dispatch:
+permissions: {contents: read, actions: read}
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    concurrency: {group: gate2-producer-selftest, cancel-in-progress: false}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Draft fixture
+        run: printf '%s\n' 'Gate 2 producer self-test. I merged #12 and the checker ran.' > "$RUNNER_TEMP/draft.md"
+      - id: dry
+        uses: ./adapters/dogfood/action
+        with:
+          draft: 'Gate 2 producer self-test. I merged #12 and the checker ran.'
+          role: CAIO
+          consent: 'true'
+          producer-rev: ${{ github.sha }}
+          github-token: ${{ github.token }}
+          dry-run: 'true'
+      - name: Dry run produced a stable ID, an identity and consent, and sent nothing
+        env: {ID: '${{ steps.dry.outputs.dispatch-id }}', OUT: '${{ steps.dry.outputs.outcome }}', ACTOR_ID: '${{ github.actor_id }}'}
+        run: |
+          set -euo pipefail
+          test "$OUT" = dry_run
+          again=$(node adapters/dogfood/producer.mjs id --draft "$RUNNER_TEMP/draft.md" --role CAIO --author-id "$ACTOR_ID")
+          test "$again" = "$ID"
+          tail -1 "$RUNNER_TEMP/gate2/gate2-dispatch.jsonl" | node -e '
+            let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const e=JSON.parse(s);
+            if(e.state!=="dry_run"||e.dispatchId!==process.env.ID||!e.author.login||!(e.author.id>0)||e.consent.given!==true)process.exit(1);
+            console.log("dry-run log entry ok:", e.dispatchId, e.author.login, e.author.role)})'
+      - name: Live call with an invalid key is refused, logged, and never counts as delivered
+        env: {CURBI_TEAM_DOGFOOD_KEY: 'ck_live_selftest_invalid_0000', ACTOR: '${{ github.actor }}', ACTOR_ID: '${{ github.actor_id }}', SHA: '${{ github.sha }}'}
+        run: |
+          set -uo pipefail
+          node adapters/dogfood/producer.mjs submit --draft "$RUNNER_TEMP/draft.md" --role CAIO --author-login "$ACTOR" \
+            --author-id "$ACTOR_ID" --consent given --producer-rev "$SHA" --log-out "$RUNNER_TEMP/refused.jsonl"
+          code=$?; test $code -eq 3 || { echo "expected refused (3), got $code"; exit 1; }
+          grep -q '"state":"refused"' "$RUNNER_TEMP/refused.jsonl" && grep -q '"httpStatus":401' "$RUNNER_TEMP/refused.jsonl"
+          echo "live refusal logged: HTTP 401, not delivered, not billed"

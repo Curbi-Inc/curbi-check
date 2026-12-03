@@ -22,3 +22,30 @@ NODE_USE_ENV_PROXY=1 node adapters/dogfood/cli.mjs --comments comments.json --ro
 - **No GitHub read for keys, packages or pushes.** Those claims always need a record supplied another way.
 - **Telegraphic claims go unread.** The shipped checker reads "I merged #312" and "The key has been renewed", but not "#316 merged at eaa5b55" or "The new key has been renewed". The tests lock these as documented gaps.
 - **Mentions are not uses.** A forbidden phrase quoted in a table, or negated far away ("No A, B, C or D claim"), still flags.
+
+## Gate 2 authenticated draft producer
+
+`src/producer.mjs`, `producer.mjs` (CLI), `action/` (composite action), `.github/workflows/gate2-draft-producer.yml`
+(reusable workflow) and `workflow/caller.yml` (the dispatch workflow to install in the private repo). One team draft,
+written before it is posted, becomes exactly one metered check on the team key.
+
+- **Trigger:** `workflow_dispatch` in the private repo (`gate2-draft-check`). The author pastes the draft, picks their
+  role and ticks consent. GitHub authenticates the dispatcher (write access); a re-run by anyone else is refused.
+- **Key:** `CURBI_TEAM_DOGFOOD_KEY` from the protected environment `gate2-dogfood`, sent as `Authorization: Bearer`
+  with every check. Without it nothing is sent, because an unmetered check would not count.
+- **One check per draft:** the harness rendering (fenced blocks dropped, the attestation paragraph set aside), sent as a
+  single-case batch `{policy, cases:[{id: dispatchId, reply}]}`. A rendered draft over 4,000 characters is refused,
+  never split. The dispatch ID travels as the case `id` (the contract refuses unknown top-level fields) and must come
+  back as `results[0].id`.
+- **Stable dispatch ID:** `dsp_` + SHA-256 of the submitter's GitHub user id, role, checked text and policy. The same
+  draft from the same person is the same ID across runs and producer upgrades.
+- **Identity and consent:** every log entry carries `author {login, id, role}` from the GitHub run and
+  `consent {given, textSha256, at}`. The form's consent text is pinned to `CONSENT_TEXT` by a test.
+- **Reconciliation log:** append-only JSONL (`curbi.dogfood.gate2-dispatch.v1`), uploaded as the artifact
+  `gate2-dispatch-<dispatchId>` (90 days) and read back before every dispatch. States: `delivered` (never sent again),
+  `refused` (documented 4xx: the reply was not checked; may be sent again), `uncertain` (transport error, 5xx, or no
+  verifiable single-case result; nothing more is sent until the owner resolves it). `mode: reconcile` lists the
+  team key's `/v1/check-records` completed within 10 minutes of the submission as candidates; `mode: resolve` records
+  the owner's decision with evidence. Owner: CAIO.
+- Dispatches run one at a time (`concurrency: gate2-draft-producer`). Results are unsigned and not PAP receipts.
+

@@ -1,0 +1,55 @@
+# Install as .github/workflows/gate2-draft-check.yml in Curbi-Inc/curbi-platform (the CTO's step).
+# Trigger: the author opens Actions -> gate2-draft-check -> Run workflow, pastes the draft before posting it, picks
+# their role and ticks consent. One run = one metered check. PRODUCER_SHA appears twice and must be the same commit.
+# The consent description below must stay byte-identical to CONSENT_TEXT in adapters/dogfood/src/producer.mjs
+# (a curbi-check test enforces this).
+name: gate2-draft-check
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'submit a draft; reconcile or resolve an uncertain dispatch (owner: CAIO)'
+        type: choice
+        options: [submit, reconcile, resolve]
+        default: submit
+      draft:
+        description: 'The draft, pasted before you post it (rendered text must be at most 4,000 characters)'
+        type: string
+        required: false
+      role:
+        description: 'Your role'
+        type: choice
+        options: [Founder, CTO, CMO, CAIO]
+        required: true
+      consent:
+        description: "I am submitting this draft myself, before posting it, for one Curbi pre-send check on the team's metered key. Its rendered text and the team policy are sent to api.curbi.io, one check is billed to the team key, and a log entry with my GitHub identity, this consent and the result is kept for reconciliation."
+        type: boolean
+        default: false
+      dispatch_id:
+        description: 'reconcile/resolve only: dsp_...'
+        type: string
+        required: false
+      resolution:
+        description: 'resolve only (none = not resolving)'
+        type: choice
+        options: [none, delivered, not_delivered]
+        default: none
+      evidence:
+        description: 'resolve only: what shows the check was or was not delivered'
+        type: string
+        required: false
+permissions: {contents: read, actions: read}
+jobs:
+  check:
+    uses: Curbi-Inc/curbi-check/.github/workflows/gate2-draft-producer.yml@PRODUCER_SHA
+    with:
+      producer_sha: PRODUCER_SHA
+      environment: gate2-dogfood
+      mode: ${{ inputs.mode }}
+      draft: ${{ inputs.draft }}
+      role: ${{ inputs.role }}
+      consent: ${{ inputs.consent }}
+      dispatch_id: ${{ inputs.dispatch_id }}
+      resolution: ${{ inputs.resolution }}
+      evidence: ${{ inputs.evidence }}
+    secrets: inherit
