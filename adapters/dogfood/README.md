@@ -94,3 +94,23 @@ suites (the attack files and policy-template examples) through the live metered 
 - Every log entry says `source: corpus-replay`: these are paid replays of test fixtures, not customer usage and not
   team drafts. Verdict drift against the suite's expectations is reported per batch and never affects billing.
 
+## Gate 2 corpus variant generator
+
+`src/variants.mjs`, `variants.mjs` (CLI) and `workflow/variants-caller.yml`. Offline and deterministic; it never calls
+the API. It reads the same suites the paid corpus runner reads and writes edited variants for the same runner.
+
+- **Edits:** a standalone number or amount shifted (same digit count), a weekday or month, a city, a product, or a
+  named addressee (a greeting or sign-off). Letters or digits always change, never only whitespace or punctuation.
+  Each variant keeps its suite's policy and gets its own case id (`<source id>~v<n><operator>`), so every batch has a
+  new request-bound dispatch ID.
+- **No guessed expectations:** a variant is kept only if the pinned checker gives it exactly the source case's verdict
+  and rule set; it inherits the source's `expectedPass`/`expectedRules`. Edits that would change the verdict are
+  rejected and logged.
+- **Distinct:** per policy, no variant repeats (case- and punctuation-insensitively) an original or another variant.
+- **Spread:** round-robin, one variant per source case per round, across every suite; exactly `--count` variants, or it
+  refuses rather than pad. Output: `<out>/<corpus dir>/<suite>.variants.json` and `CHANGES.jsonl` (source case,
+  operator, change, reply hash; and every rejected edit).
+- Production's corpus at `3a24842` yields 542 variants from 455 cases in 18 suites (names 450, numbers 77, products
+  11, dates 3, places 1; 42 edits rejected), which the runner plans as 542 cases in 20 paid requests, none sharing a
+  dispatch ID with the original corpus. Generated variants are team-paid test fixtures, not customer usage.
+
