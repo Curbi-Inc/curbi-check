@@ -9,8 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { prepare, recordIntent, send, dispatch, parseLog, formatLog, stateOf, resolve, reconcile, dispatchIdFor, renderDraft,
-  CONSENT_TEXT, CONSENT_SHA256, ROLES, LOG_ENTRY, CASE_ID_MAX, DispatchError } from '../src/producer.mjs';
+import { prepare, recordIntent, send, dispatch, parseLog, formatLog, stateOf, resolve, reconcile, dispatchIdFor, renderDraft, keyScope,
+  CONSENT_TEXT, CONSENT_SHA256, ROLES, LOG_ENTRY, CASE_ID_MAX, OPERATION_STATE, DispatchError, sha256 } from '../src/producer.mjs';
 import { createRequire } from 'node:module';
 const { runCheck } = createRequire(import.meta.url)('../../../checker/check-api.js');
 
@@ -24,38 +24,61 @@ const KEY = 'ck_live_' + 'k'.repeat(43), ROTATED = 'ck_live_' + 'r'.repeat(43); 
 const sub = (over = {}) => prepare({ draft: DRAFT, policy, author: AUTHOR, consent: CONSENT, producerRev: REV, ...over });
 const hex = s => createHash('sha256').update(s).digest('hex');
 
-// A fake API that follows the production paid path: key format and Idempotency-Key checked before any reservation,
-// a reservation bound to sha256(raw body) per key (same key + body replays, a different body is 409), case ids cut
-// to 60 characters, and completed checks listed by /v1/check-records with the production operationId/requestDigest.
-function fakeApi({ status, body, throwWith, throwAfterReserve } = {}) {
-  const calls = [], reservations = new Map(), records = [];
-  const f = async (url, init) => {
-    const auth = init.headers.authorization ?? '', key = /^Bearer (ck_(?:live|test)_[A-Za-z0-9_-]{43})$/.exec(auth)?.[1];
+// A fake API that follows the production paid path (billing.mjs gate, billing-authority.mjs reservations): the key
+// format and Idempotency-Key are checked before any reservation; a reservation is scoped to the key's hash and bound to
+// sha256(raw body) (same scope + body replays unless expired/cancelled, a different body is 409); it is `reserved` for
+// 5 minutes and becomes `outbox` on completion, which bills once and writes a check record; a revoked key is 401;
+// case ids are cut to 60 characters. Optionally it serves the PROPOSED operation-state read for any scope of the same
+// billing customer. `completions()` counts billable completions across all scopes.
+function fakeApi({ status, body, throwWith, keys = [KEY], opState = false, loseResponse = 0, dieBeforeComplete = 0 } = {}) {
+  const calls = [], reservations = new Map(), records = [], keyTable = new Map(keys.map(k => [k, { hash: hex(k), revoked: false }]));
+  let clock = Date.now(), completions = 0;
+  const J = (b, st = 200) => new Response(typeof b === 'string' ? b : JSON.stringify(b), { status: st });
+  const authKey = init => { const k = /^Bearer (ck_(?:live|test)_[A-Za-z0-9_-]{43})$/.exec(init.headers.authorization ?? '')?.[1]; const rec = k && keyTable.get(k);
+    return rec && !rec.revoked ? { key: k, ...rec } : null; };
+  const f = async (url, init = {}) => {
     calls.push({ url, init });
     if (throwWith) throw throwWith;
-    if (status) return new Response(typeof body === 'string' ? body : JSON.stringify(body ?? { error: { type: 'invalid_request', message: 'x' } }), { status });
-    if (url.includes('/v1/check-records')) {
-      if (!key) return new Response('{"error":{"type":"invalid_api_key","message":"x"}}', { status: 401 });
-      return new Response(JSON.stringify({ object: 'curbi.key.check-records', records: records.filter(r => r.key === key).map(({ key: _, ...r }) => r),
-        nextCursor: null, coverageFrom: '2026-11-01T00:00:00Z', historicalComplete: false, meaning: 'x' }), { status: 200 });
+    if (status) return J(body ?? { error: { type: 'invalid_request', message: 'x' } }, status);
+    const who = authKey(init);
+    if (!who) return J({ error: { type: 'invalid_api_key', message: 'Unknown or revoked key.' } }, 401);
+    if (url.includes('/v1/check-records'))
+      return J({ object: 'curbi.key.check-records', records: records.filter(r => r.hash === who.hash).map(({ hash: _, ...r }) => r),
+        nextCursor: null, coverageFrom: '2026-11-01T00:00:00Z', historicalComplete: false, meaning: 'x' });
+    if (url.endsWith('/v1/operations/lookup')) {
+      if (!opState) return J({ error: { type: 'not_found', message: 'x' } }, 404);
+      const q = JSON.parse(init.body), owner = [...keyTable.entries()].find(([k]) => keyScope(k) === q.keyScope);
+      if (!owner) return J({ error: { type: 'unknown_scope', message: 'x' } }, 404);
+      const r = reservations.get(`${owner[1].hash}:${q.idempotencyKey}`);
+      if (r && r.binding !== q.requestDigest) return J({ error: { type: 'idempotency_conflict', message: 'x' } }, 409);
+      const state = !r ? 'none' : r.state === 'reserved' && r.expiresAt <= clock ? 'expired' : r.state;
+      return J({ object: OPERATION_STATE, keyScope: q.keyScope, idempotencyKey: q.idempotencyKey, requestDigest: q.requestDigest,
+        operationId: r ? 'op_' + hex(`${q.idempotencyKey}:${r.binding}`) : null, state, attempt: r?.attempt ?? null, expiresAt: r?.expiresAt ?? null,
+        observedAt: new Date(clock).toISOString() });
     }
-    if (!key) return new Response(JSON.stringify({ error: { type: 'invalid_api_key', message: 'Invalid API key.' } }), { status: 401 });
     const id = init.headers['idempotency-key'];
-    if (!/^[A-Za-z0-9_-]{1,100}$/.test(id ?? '')) return new Response(JSON.stringify({ error: { type: 'invalid_request', message: 'Paid checks require a stable Idempotency-Key.' } }), { status: 400 });
-    const binding = hex(init.body), name = `${key}:${id}`, prior = reservations.get(name);
-    if (prior && prior.binding !== binding) return new Response(JSON.stringify({ error: { type: 'idempotency_conflict', message: 'x' } }), { status: 409 });
-    if (!prior) reservations.set(name, { binding, billed: 0 });
-    const req = JSON.parse(init.body);
+    if (!/^[A-Za-z0-9_-]{1,100}$/.test(id ?? '')) return J({ error: { type: 'invalid_request', message: 'Paid checks require a stable Idempotency-Key.' } }, 400);
+    const binding = hex(init.body), name = `${who.hash}:${id}`, prior = reservations.get(name);
+    if (prior && prior.binding !== binding) return J({ error: { type: 'idempotency_conflict', message: 'x' } }, 409);
+    if (prior?.state === 'reserved' && prior.expiresAt <= clock) prior.state = 'expired';
+    const fresh = !prior || ['expired', 'cancelled'].includes(prior.state);
+    if (fresh) reservations.set(name, { binding, state: 'reserved', expiresAt: clock + 300000, attempt: (prior?.attempt ?? 0) + 1 });
+    const resv = reservations.get(name), req = JSON.parse(init.body);
     const results = req.cases.map((c, i) => { const r = runCheck({ policy: req.policy, reply: c.reply });
       return { id: typeof c.id === 'string' ? c.id.slice(0, 60) : String(i), recordTrust: r.recordTrust, pass: r.pass, findings: r.findings, proof: r.proof }; });
-    const resv = reservations.get(name);
-    if (!resv.billed) { resv.billed = req.cases.length;
-      for (const [i, r] of results.entries()) records.push({ key, object: 'curbi.managed.check-record.v1', id: 'cr_' + hex(`${key}:${i}`), operationId: 'op_' + hex(`${id}:${binding}`),
-        replyIndex: i, completedAt: new Date().toISOString(), pass: r.pass, findingsCount: r.findings.length, resultDigest: hex(JSON.stringify(r)), requestDigest: binding, sourceSha: null, signed: false }); }
-    if (throwAfterReserve) throw throwAfterReserve;   // billed, but the response is lost
-    return new Response(JSON.stringify({ object: 'check.batch', version: '2026-11-01', recordTrust: 'caller_supplied_unverified', pass: results.every(r => r.pass), results }), { status: 200 });
+    if (dieBeforeComplete > 0) { dieBeforeComplete--; throw new TypeError('worker lost before completion'); }   // reserved, never completed
+    if (resv.state === 'reserved') { resv.state = 'outbox'; completions += req.cases.length;
+      for (const [i, r] of results.entries()) records.push({ hash: who.hash, object: 'curbi.managed.check-record.v1', id: 'cr_' + hex(`${who.hash}:${i}`),
+        operationId: 'op_' + hex(`${id}:${binding}`), replyIndex: i, completedAt: new Date(clock).toISOString(), pass: r.pass, findingsCount: r.findings.length,
+        resultDigest: hex(JSON.stringify(r)), requestDigest: binding, sourceSha: null, signed: false }); }
+    if (loseResponse > 0) { loseResponse--; throw new TypeError('socket hang up'); }                               // billed, response lost
+    return J({ object: 'check.batch', version: '2026-11-01', recordTrust: 'caller_supplied_unverified', pass: results.every(r => r.pass), results });
   };
-  f.calls = calls; f.records = records; f.billed = () => [...reservations.values()].reduce((n, r) => n + r.billed, 0);
+  f.calls = calls; f.records = records; f.completions = () => completions; f.billed = () => completions;
+  f.rotate = (from, to) => { keyTable.get(from).revoked = true; keyTable.set(to, { hash: hex(to), revoked: false }); };
+  f.advance = ms => { clock += ms; };
+  f.now = () => clock;
+  f.posts = () => calls.filter(c => c.url.endsWith('/v1/check')).length;
   return f;
 }
 const run = (s, opts = {}) => dispatch(s, { attempt: opts.attempt ?? 'run.1', key: KEY, ...opts });
@@ -151,51 +174,55 @@ test('an interrupted run (intent recorded, no outcome) blocks every later attemp
 });
 
 test('billed but the response was lost: uncertain, then exact reconciliation finds the billed record', async () => {
-  const s = sub(), api = fakeApi({ throwAfterReserve: new TypeError('socket hang up') });
+  const s = sub(), api = fakeApi({ loseResponse: 1 });
   const first = await run(s, { fetch: api });
   assert.equal(first.outcome, 'uncertain'); assert.equal(api.billed(), 1);
   await assert.rejects(run(s, { priorLog: first.log, attempt: 'run.2', fetch: api }), e => e.code === 'reconcile_first');
   const rec = await reconcile(first.log, s.dispatchId, { key: KEY, fetch: api });
   assert.equal(rec.finding, 'delivered');
-  assert.equal(rec.matches.length, 1);
-  assert.equal(rec.matches[0].operationId, s.operationId);
-  assert.equal(rec.matches[0].requestDigest, s.requestSha256);
-  const resolved = [...first.log, resolve(first.log, { dispatchId: s.dispatchId, as: 'delivered', ownerId: OWNER, by: AUTHOR, evidence: `check-record ${rec.matches[0].id}` })];
+  const m = rec.checkRecords.matches;
+  assert.equal(m.length, 1); assert.equal(m[0].operationId, s.operationId); assert.equal(m[0].requestDigest, s.requestSha256);
+  assert.throws(() => resolve(first.log, { dispatchId: s.dispatchId, as: 'not_delivered', ownerId: OWNER, by: AUTHOR, reconciliation: rec }), e => e.code === 'unproven');
+  const resolved = [...first.log, resolve(first.log, { dispatchId: s.dispatchId, as: 'delivered', ownerId: OWNER, by: AUTHOR, evidence: `check-record ${m[0].id}` })];
   const again = await run(s, { priorLog: resolved, attempt: 'run.3', fetch: api });
   assert.equal(again.outcome, 'duplicate'); assert.equal(api.billed(), 1);
 });
 
-test('lost before reaching the API: reconciliation finds no record, the owner resolves not_delivered, then it sends once', async () => {
+test('lost before reaching the API: an empty same-key listing alone does not release a resend', async () => {
   const s = sub(), api = fakeApi({ throwWith: new TypeError('fetch failed') });
   const first = await run(s, { fetch: api });
   assert.equal(first.outcome, 'uncertain');
-  const ok = fakeApi();
+  const ok = fakeApi();                                                     // no operation-state read (today's API)
   const rec = await reconcile(first.log, s.dispatchId, { key: KEY, fetch: ok });
-  assert.equal(rec.finding, 'no_record'); assert.equal(rec.complete, true);
-  const resolved = [...first.log, resolve(first.log, { dispatchId: s.dispatchId, as: 'not_delivered', ownerId: OWNER, by: AUTHOR, evidence: 'no check-record for the operation' })];
-  assert.equal((await run(s, { priorLog: resolved, attempt: 'run.2', fetch: ok })).outcome, 'delivered');
-  assert.equal(ok.billed(), 1);
+  assert.equal(rec.finding, 'unproven'); assert.equal(rec.checkRecords.matches.length, 0);
+  assert.throws(() => resolve(first.log, { dispatchId: s.dispatchId, as: 'not_delivered', ownerId: OWNER, by: AUTHOR, reconciliation: rec }), e => e.code === 'unproven');
+  assert.throws(() => resolve(first.log, { dispatchId: s.dispatchId, as: 'not_delivered', ownerId: OWNER, by: AUTHOR, evidence: 'I checked, it never arrived' }), e => e.code === 'unproven');
+  await assert.rejects(run(s, { priorLog: first.log, attempt: 'run.2', fetch: ok }), e => e.code === 'reconcile_first');
+  assert.equal(ok.posts(), 0);
 });
 
 test('reconciliation never matches another request, and a failed read is an error', async () => {
   const api = fakeApi();
   await run(sub({ draft: 'I deployed the fix.' }), { fetch: api });                      // a different billed check
   const s = sub(), cut = recordIntent(s, [], { attempt: 'x', key: KEY }).entries;
-  assert.equal((await reconcile(cut, s.dispatchId, { key: KEY, fetch: api })).finding, 'no_record');
-  await assert.rejects(reconcile(cut, s.dispatchId, { key: KEY, fetch: fakeApi({ status: 401 }) }), e => e.code === 'reconcile');
+  const r = await reconcile(cut, s.dispatchId, { key: KEY, fetch: api });
+  assert.equal(r.finding, 'unproven'); assert.equal(r.checkRecords.matches.length, 0);
+  const unreadable = await reconcile(cut, s.dispatchId, { key: KEY, fetch: fakeApi({ status: 401 }) });
+  assert.equal(unreadable.finding, 'unproven'); assert.equal(unreadable.checkRecords.read, false);
   await assert.rejects(reconcile(cut, s.dispatchId, { key: '', fetch: api }), e => e.code === 'key');
 });
 
 // ---- owner-only resolution
 test('only the configured owner acting as CAIO can resolve, with evidence', () => {
   const s = sub(), cut = recordIntent(s, [], { attempt: 'x', key: KEY }).entries;
-  const ok = { dispatchId: s.dispatchId, as: 'not_delivered', ownerId: OWNER, by: AUTHOR, evidence: 'no check-record found' };
+  const ok = { dispatchId: s.dispatchId, as: 'delivered', ownerId: OWNER, by: AUTHOR, evidence: 'check-record cr_123 matches' };
   assert.equal(resolve(cut, ok).state, 'resolved');
   assert.throws(() => resolve(cut, { ...ok, by: { ...AUTHOR, id: 1 } }), e => e.code === 'owner');
   assert.throws(() => resolve(cut, { ...ok, by: { ...AUTHOR, role: 'CTO' } }), e => e.code === 'owner');
   assert.throws(() => resolve(cut, { ...ok, ownerId: NaN }), e => e.code === 'owner');
   assert.throws(() => resolve(cut, { ...ok, evidence: 'short' }), e => e.code === 'resolve');
   assert.throws(() => resolve(cut, { ...ok, as: 'maybe' }), e => e.code === 'resolve');
+  assert.throws(() => resolve(cut, { ...ok, as: 'not_delivered' }), e => e.code === 'unproven');   // no reconciliation
   const done = [...cut, resolve(cut, ok)];
   assert.throws(() => resolve(done, ok), e => e.code === 'resolve');                       // no longer uncertain
 });
@@ -286,10 +313,151 @@ test('CLI: intent is on disk before send; interrupted intent blocks; owner-only 
   assert.equal(r.status, 4, r.stderr);                                                          // unreachable API: uncertain
   assert.deepEqual(parseLog(readFileSync(L(1), 'utf8')).map(e => e.state), ['submitted', 'uncertain']);
   assert.ok(!readFileSync(L(1), 'utf8').includes(KEY) && !r.stdout.includes(KEY));
-  const res = ['resolve', '--dispatch-id', id, '--as', 'not_delivered', '--evidence', 'connection refused before send', '--log-in', L(1), '--log-out', L(3), '--owner-id', String(OWNER)];
-  r = spawnSync('node', [cli, ...res, '--by-login', 'someone', '--by-id', '5', '--role', 'CAIO'], { encoding: 'utf8' });
+  const res = as => ['resolve', '--dispatch-id', id, '--as', as, '--evidence', 'connection refused before send', '--log-in', L(1), '--log-out', L(3), '--owner-id', String(OWNER)];
+  r = spawnSync('node', [cli, ...res('delivered'), '--by-login', 'someone', '--by-id', '5', '--role', 'CAIO'], { encoding: 'utf8' });
   assert.equal(r.status, 2); assert.match(r.stderr, /^owner:/);
-  r = spawnSync('node', [cli, ...res, '--by-login', AUTHOR.login, '--by-id', String(OWNER), '--role', 'CAIO'], { encoding: 'utf8' });
+  // not_delivered with free text and an unreadable billing side: refused, the draft stays blocked.
+  r = spawnSync('node', [cli, ...res('not_delivered'), '--by-login', AUTHOR.login, '--by-id', String(OWNER), '--role', 'CAIO'], { encoding: 'utf8', env });
+  assert.equal(r.status, 2); assert.match(r.stderr, /^unproven:/);
+  r = spawnSync('node', [cli, ...res('delivered'), '--by-login', AUTHOR.login, '--by-id', String(OWNER), '--role', 'CAIO'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(stateOf(parseLog(readFileSync(L(3), 'utf8')), id), 'resolved_not_delivered');
+  assert.equal(stateOf(parseLog(readFileSync(L(3), 'utf8')), id), 'resolved_delivered');
+});
+
+// ---- key rotation: evidence must come from the ORIGINAL key's billing scope
+test('the intent records the original billing scope, a non-secret identifier, and send is bound to it', async () => {
+  const s = sub(), { entries } = recordIntent(s, [], { attempt: 'a', key: KEY });
+  assert.equal(entries[0].keyScope, keyScope(KEY));
+  assert.match(entries[0].keyScope, /^ks_[a-f0-9]{40}$/);
+  assert.notEqual(keyScope(KEY), keyScope(ROTATED));
+  assert.ok(!JSON.stringify(entries).includes(KEY) && !JSON.stringify(entries).includes(hex(KEY)), 'neither the key nor its hash is logged');
+  const api = fakeApi({ keys: [KEY, ROTATED] });
+  await assert.rejects(send(s, entries, { attempt: 'a', key: ROTATED, fetch: api }), e => e.code === 'scope_mismatch');
+  assert.equal(api.posts(), 0);
+});
+
+// Required regression 1 (CTO 7386253479): original key completes, response lost, key rotates, new-key listing is
+// empty, the owner attempts not_delivered. No second POST and one billable completion, including when the original
+// scope cannot be read. Runs the real reconcile -> resolve -> resend path.
+for (const opState of [false, true]) {
+  test(`regression 1: lost response after rotation blocks the resend (original scope ${opState ? 'readable: shows delivered' : 'unreadable'})`, async () => {
+    const s = sub(), api = fakeApi({ loseResponse: 1, opState });
+    const first = await run(s, { fetch: api });                       // billed under KEY, response lost
+    assert.equal(first.outcome, 'uncertain'); assert.equal(api.completions(), 1);
+    api.rotate(KEY, ROTATED); api.advance(10 * 60 * 1000);            // rotation, and past the reservation TTL
+    const rec = await reconcile(first.log, s.dispatchId, { key: ROTATED, fetch: api, now: api.now() });
+    assert.equal(rec.originalScope, keyScope(KEY)); assert.equal(rec.currentScope, keyScope(ROTATED));
+    assert.equal(rec.checkRecords.read, false);                       // the rotated key never stands in for the old scope
+    assert.equal(rec.finding, opState ? 'delivered' : 'unproven');
+    if (opState) assert.equal(rec.operationState.state, 'outbox');
+    assert.throws(() => resolve(first.log, { dispatchId: s.dispatchId, as: 'not_delivered', ownerId: OWNER, by: AUTHOR, reconciliation: rec }), e => e.code === 'unproven');
+    assert.throws(() => resolve(first.log, { dispatchId: s.dispatchId, as: 'not_delivered', ownerId: OWNER, by: AUTHOR, evidence: 'new-key check-records empty' }), e => e.code === 'unproven');
+    // A forged "verified" reconciliation for another scope is refused too.
+    const forged = { ...rec, finding: 'not_delivered_verified', operationState: { state: 'expired' }, originalScope: keyScope(ROTATED) };
+    assert.throws(() => resolve(first.log, { dispatchId: s.dispatchId, as: 'not_delivered', ownerId: OWNER, by: AUTHOR, reconciliation: forged }), e => e.code === 'unproven');
+    const postsBefore = api.posts();
+    await assert.rejects(run(s, { priorLog: first.log, attempt: 'run.2', key: ROTATED, fetch: api }), e => e.code === 'reconcile_first');
+    assert.equal(api.posts(), postsBefore, 'no second POST');
+    assert.equal(api.completions(), 1, 'one billable completion');
+  });
+}
+
+test('regression 1b: a legacy intent without a billing scope can never be released', async () => {
+  const s = sub(), api = fakeApi({ opState: true, dieBeforeComplete: 1 });
+  const first = await run(s, { fetch: api });
+  const legacy = first.log.map(({ keyScope: _, ...e }) => e);
+  const rec = await reconcile(legacy, s.dispatchId, { key: KEY, fetch: api, now: api.now() + 600000 });
+  assert.equal(rec.finding, 'unproven');
+  assert.throws(() => resolve(legacy, { dispatchId: s.dispatchId, as: 'not_delivered', ownerId: OWNER, by: AUTHOR, reconciliation: rec }), e => e.code === 'unproven');
+});
+
+test('an in-flight original reservation blocks; once it has expired unfinished it is terminal non-delivery', async () => {
+  const s = sub(), api = fakeApi({ opState: true, dieBeforeComplete: 1 });
+  const first = await run(s, { fetch: api });
+  assert.equal(first.outcome, 'uncertain'); assert.equal(api.completions(), 0);
+  const early = await reconcile(first.log, s.dispatchId, { key: KEY, fetch: api, now: api.now() });
+  assert.equal(early.finding, 'in_flight');
+  assert.throws(() => resolve(first.log, { dispatchId: s.dispatchId, as: 'not_delivered', ownerId: OWNER, by: AUTHOR, reconciliation: early }), e => e.code === 'unproven');
+});
+
+// Required regression 2: original-scope evidence proves terminal non-delivery of the exact attempt. One resend is
+// allowed with the same dispatch ID and body, exactly one completion overall, and a second resend is blocked.
+for (const how of ['expired', 'never_reserved']) {
+  test(`regression 2: verified non-delivery (${how}) in the original scope allows exactly one resend after rotation`, async () => {
+    const s = sub(), api = fakeApi({ opState: true, ...(how === 'expired' ? { dieBeforeComplete: 1 } : {}),
+      ...(how === 'never_reserved' ? { status: undefined } : {}) });
+    let first;
+    if (how === 'expired') first = await run(s, { fetch: api });                         // reserved under KEY, never completed
+    else { const cut = recordIntent(s, [], { attempt: 'run.1', key: KEY }); first = { outcome: 'uncertain', log: cut.entries }; }   // lost before the POST
+    assert.equal(first.outcome, 'uncertain'); assert.equal(api.completions(), 0);
+    api.rotate(KEY, ROTATED); api.advance(10 * 60 * 1000);
+    const rec = await reconcile(first.log, s.dispatchId, { key: ROTATED, fetch: api, now: api.now() });
+    assert.equal(rec.finding, 'not_delivered_verified');
+    assert.equal(rec.operationState.state, how === 'expired' ? 'expired' : 'none');
+    assert.equal(rec.originalScope, keyScope(KEY));
+    const resolved = [...first.log, resolve(first.log, { dispatchId: s.dispatchId, as: 'not_delivered', ownerId: OWNER, by: AUTHOR, reconciliation: rec })];
+    assert.equal(resolved.at(-1).proof.originalScope, keyScope(KEY));
+    const firstBody = api.calls.find(c => c.url.endsWith('/v1/check'))?.init.body;
+    const resend = await run(s, { priorLog: resolved, attempt: 'run.2', key: ROTATED, fetch: api });
+    assert.equal(resend.outcome, 'delivered');
+    const last = api.calls.filter(c => c.url.endsWith('/v1/check')).at(-1).init;
+    assert.equal(last.headers['idempotency-key'], s.dispatchId);                         // same dispatch ID
+    if (firstBody) assert.equal(last.body, firstBody);                                    // same body
+    assert.equal(api.completions(), 1, 'exactly one completion overall');
+    const postsAfter = api.posts();
+    const again = await run(s, { priorLog: resend.log, attempt: 'run.3', key: ROTATED, fetch: api });
+    assert.equal(again.outcome, 'duplicate'); assert.equal(api.posts(), postsAfter, 'second resend blocked');
+    assert.throws(() => resolve(resend.log, { dispatchId: s.dispatchId, as: 'not_delivered', ownerId: OWNER, by: AUTHOR, reconciliation: rec }), e => e.code === 'resolve');
+    assert.equal(api.completions(), 1);
+  });
+}
+
+test('one verified release authorises one resend only: if that resend is also lost, it is blocked again', async () => {
+  const s = sub(), api = fakeApi({ opState: true, dieBeforeComplete: 1 });
+  const first = await run(s, { fetch: api });
+  api.advance(10 * 60 * 1000);
+  const rec = await reconcile(first.log, s.dispatchId, { key: KEY, fetch: api, now: api.now() });
+  const resolved = [...first.log, resolve(first.log, { dispatchId: s.dispatchId, as: 'not_delivered', ownerId: OWNER, by: AUTHOR, reconciliation: rec })];
+  const lost = await run(s, { priorLog: resolved, attempt: 'run.2', fetch: fakeApi({ throwWith: new TypeError('reset') }) });
+  assert.equal(lost.outcome, 'uncertain');
+  await assert.rejects(run(s, { priorLog: lost.log, attempt: 'run.3', fetch: api }), e => e.code === 'reconcile_first');
+  // The old release does not carry over to the new intent.
+  assert.throws(() => resolve(lost.log, { dispatchId: s.dispatchId, as: 'not_delivered', ownerId: OWNER, by: AUTHOR, reconciliation: rec }), e => e.code === 'unproven');
+});
+
+// Each release condition on its own: start from a genuinely verified reconciliation, change one property, re-seal it
+// (so only that condition stands between it and a resend), and the release must be refused.
+test('a not_delivered release needs every binding: scope, attempt, time, finding, seal, scoped intent', async () => {
+  const s = sub(), api = fakeApi({ opState: true, dieBeforeComplete: 1 });
+  const first = await run(s, { fetch: api });
+  api.advance(10 * 60 * 1000);
+  const good = await reconcile(first.log, s.dispatchId, { key: KEY, fetch: api, now: api.now() });
+  assert.equal(good.finding, 'not_delivered_verified');
+  const args = r => ({ dispatchId: s.dispatchId, as: 'not_delivered', ownerId: OWNER, by: AUTHOR, reconciliation: r });
+  const reseal = ({ evidenceSha256: _, ...r }) => ({ ...r, evidenceSha256: sha256(r) });
+  assert.equal(resolve(first.log, args(good)).state, 'resolved');
+  for (const [what, r] of [
+    ['other scope', reseal({ ...good, originalScope: keyScope(ROTATED) })],
+    ['other attempt', reseal({ ...good, intentAttempt: 'run.9' })],
+    ['other intent time', reseal({ ...good, intentAt: '2020-01-01T00:00:00.000Z' })],
+    ['evidence older than the intent', reseal({ ...good, operationState: { ...good.operationState, observedAt: '2020-01-01T00:00:00.000Z' } })],
+    ['finding not verified', reseal({ ...good, finding: 'unproven' })],
+    ['completed state', reseal({ ...good, operationState: { ...good.operationState, state: 'outbox' } })],
+    ['edited without resealing', { ...good, finding: 'not_delivered_verified', operationState: { ...good.operationState, state: 'cancelled', attempt: 7 } }],
+  ]) assert.throws(() => resolve(first.log, args(r)), e => e.code === 'unproven', what);
+  const legacy = first.log.map(({ keyScope: _, ...e }) => e);
+  assert.throws(() => resolve(legacy, args(good)), e => e.code === 'unproven' && /legacy/.test(e.message));
+});
+
+test('an operation-state answer for another scope, operation or request is not evidence', async () => {
+  const s = sub(), api = fakeApi({ opState: true, dieBeforeComplete: 1 });
+  const first = await run(s, { fetch: api });
+  api.advance(10 * 60 * 1000);
+  for (const field of ['keyScope', 'idempotencyKey', 'requestDigest']) {
+    const lying = async (url, init) => { const res = await api(url, init);
+      if (!url.endsWith('/v1/operations/lookup')) return res;
+      const b = await res.json(); return new Response(JSON.stringify({ ...b, [field]: field === 'keyScope' ? keyScope(ROTATED) : 'x' }), { status: 200 }); };
+    const r = await reconcile(first.log, s.dispatchId, { key: KEY, fetch: lying, now: api.now() });
+    assert.equal(r.finding, 'unproven', field); assert.equal(r.operationState, null);
+  }
 });

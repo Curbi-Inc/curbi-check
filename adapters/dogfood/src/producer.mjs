@@ -14,6 +14,13 @@
 //   * A completed paid check's record has requestDigest = that body SHA-256 and
 //     operationId = 'op_' + sha256(Idempotency-Key + ':' + requestDigest) (public-api/billing-authority.mjs#L171-L177),
 //     listed by GET /v1/check-records for the same key. That is what makes reconciliation exact.
+//   * Reservations and record exports are scoped to the paid key's hash (billing-authority.mjs#L153-L159, #L194-L205).
+//     A reservation is `reserved` for 5 minutes, then `outbox`/`accepted_by_meter`/`manual_review` once completed,
+//     or `expired`/`cancelled`; /complete on an expired reservation is refused (#L125-L139). After key rotation the old
+//     scope's records cannot be read with the new key, and a retired key must not be re-enabled to read them.
+//     So an uncertain dispatch may be released for a resend only on authoritative evidence, from the ORIGINAL key's
+//     scope, that this exact operation is terminally not delivered. The public API has no such read today; the
+//     producer asks for it through OPERATION_STATE_PATH (a proposed contract) and blocks while it is unavailable.
 import { createHash } from 'node:crypto';
 import { renderPlain, dropAttestation, REPLY_CHARS } from './dogfood.mjs';
 
@@ -24,6 +31,19 @@ export const RECONCILE_ROLE = 'CAIO';
 export const CASE_ID_MAX = 60;                        // the checker cuts a case id to 60 characters
 export const KEY_RE = /^ck_(?:live|test)_[A-Za-z0-9_-]{43}$/;
 export const IDEMPOTENCY_RE = /^[A-Za-z0-9_-]{1,100}$/;
+// PROPOSED billing-side contract (not in production): POST, authenticated by any active key of the same billing
+// customer, body {keyScope, idempotencyKey, requestDigest}; returns curbi.key.operation-state.v1 for the reservation
+// usage:<hash of the key whose scope is keyScope>:<idempotencyKey>. See adapters/dogfood/README.md.
+export const OPERATION_STATE_PATH = '/v1/operations/lookup';
+export const OPERATION_STATE = 'curbi.key.operation-state.v1';
+const COMPLETED_STATES = new Set(['outbox', 'accepted_by_meter', 'manual_review']);
+const TERMINAL_NOT_DELIVERED = new Set(['expired', 'cancelled', 'none']);
+// Non-secret identifier of a key's billing scope: derived from the key's SHA-256 (the hash production scopes by), so
+// the billing side can compute it from what it stores, and it cannot be used to authenticate or recover the key.
+export function keyScope(key) {
+  if (typeof key !== 'string' || !KEY_RE.test(key)) throw new DispatchError('key', 'not a Curbi API key');
+  return 'ks_' + sha256('curbi.key-scope.v1:' + sha256(key)).slice(0, 40);
+}
 export const CONSENT_TEXT = 'I am submitting this draft myself, before posting it, for one Curbi pre-send check on the team\'s '
   + 'metered key. Its rendered text and the team policy are sent to api.curbi.io, one check is billed to the team key, '
   + 'and a log entry with my GitHub identity, this consent and the result is kept for reconciliation.';
@@ -103,6 +123,8 @@ export const formatLog = entries => entries.map(e => JSON.stringify(e)).join('\n
 
 const BOOKKEEPING = new Set(['dry_run', 'duplicate_skipped']);
 function lastFor(entries, dispatchId) { return entries.filter(e => e.dispatchId === dispatchId && !BOOKKEEPING.has(e.state)).at(-1); }
+// The most recent recorded intent (the `submitted` entry): the one that holds the attempt's billing scope.
+function intentFor(entries, dispatchId) { return entries.filter(e => e.dispatchId === dispatchId && e.state === 'submitted').at(-1); }
 // none | intent (this attempt's own persisted intent) | uncertain | delivered | refused | resolved_delivered | resolved_not_delivered
 export function stateOf(entries, dispatchId, attempt) {
   const last = lastFor(entries, dispatchId);
@@ -133,7 +155,8 @@ export function recordIntent(sub, priorLog, { attempt, key, dryRun = false } = {
   if (state === 'uncertain')
     throw new DispatchError('reconcile_first', `${sub.dispatchId} has a submission with no confirmed outcome; the owner must reconcile it before it can be sent again`);
   if (dryRun) return { next: 'dry_run', entries: [entry(sub, 'dry_run', { attempt, priorState: state })] };
-  return { next: 'send', entries: [entry(sub, 'submitted', { attempt, priorState: state, idempotencyKey: sub.dispatchId, caseId: sub.dispatchId })] };
+  return { next: 'send', entries: [entry(sub, 'submitted', { attempt, priorState: state, idempotencyKey: sub.dispatchId, caseId: sub.dispatchId,
+    keyScope: keyScope(key) })] };
 }
 
 // Step 2: send the one check. Requires the persisted intent for this attempt as the log's last word on this ID.
@@ -145,6 +168,8 @@ export async function send(sub, log, { attempt, key, fetch: f = globalThis.fetch
     throw new DispatchError('intent_mismatch', 'the request differs from the recorded intent; nothing is sent');
   if (typeof key !== 'string' || !KEY_RE.test(key))
     throw new DispatchError('key', 'CURBI_TEAM_DOGFOOD_KEY is missing or not a Curbi API key; without it the check would not be metered, so nothing is sent');
+  if (!intent.keyScope || intent.keyScope !== keyScope(key))
+    throw new DispatchError('scope_mismatch', 'the key differs from the billing scope the intent recorded; nothing is sent');
   let res, raw;
   try {
     res = await f(`${api.replace(/\/$/, '')}/v1/check`, { method: 'POST', signal: AbortSignal.timeout(timeoutMs),
@@ -179,39 +204,95 @@ export async function dispatch(sub, { priorLog = [], persist = async () => {}, a
   return { ...second, entries: [...first.entries, ...second.entries], log: final };
 }
 
+// Evidence for an uncertain dispatch, read only from authoritative billing sources:
+//   * the current key's /v1/check-records, and only when the current key IS the intent's billing scope: an exact
+//     operationId + requestDigest match proves delivery (an empty listing proves nothing: historicalComplete is false);
+//   * the operation-state read (OPERATION_STATE_PATH) for the intent's ORIGINAL scope, which can prove delivery,
+//     an in-flight reservation, or terminal non-delivery of this exact operation.
+// finding: delivered | not_delivered_verified | in_flight | unproven. Only not_delivered_verified can release a resend.
+export async function reconcile(priorLog, dispatchId, { key, fetch: f = globalThis.fetch, api = 'https://api.curbi.io', maxPages = 50,
+  now = Date.now() } = {}) {
+  if (stateOf(priorLog, dispatchId) !== 'uncertain') throw new DispatchError('reconcile', `${dispatchId} is not uncertain`);
+  const intent = intentFor(priorLog, dispatchId);
+  const scope = keyScope(key), base = api.replace(/\/$/, ''), auth = { accept: 'application/json', authorization: `Bearer ${key}` };
+  const out = { object: 'curbi.dogfood.gate2-reconciliation.v1', dispatchId, intentAttempt: intent.attempt ?? null, intentAt: intent.at ?? null,
+    operationId: intent.operationId ?? null,
+    requestDigest: intent.requestSha256 ?? null, originalScope: intent.keyScope ?? null, currentScope: scope, checkedAt: new Date(now).toISOString(),
+    checkRecords: null, operationState: null, finding: 'unproven', reasons: [] };
+  if (!intent.keyScope) { out.reasons.push('legacy intent without a billing scope'); return seal(out); }
+
+  // (a) completed-check records: readable only in the scope the current key authenticates.
+  if (scope === intent.keyScope) {
+    const matches = []; let cursor = null, pages = 0;
+    try {
+      do {
+        const res = await f(`${base}/v1/check-records${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, { headers: auth });
+        const body = await res.json().catch(() => null);
+        if (res.status !== 200 || body?.object !== 'curbi.key.check-records' || !Array.isArray(body.records)) throw new Error(`HTTP ${res.status}`);
+        for (const r of body.records) if (r.operationId === intent.operationId && r.requestDigest === intent.requestSha256) matches.push(r);
+        cursor = body.nextCursor; pages++;
+      } while (cursor && pages < maxPages);
+      out.checkRecords = { read: true, complete: cursor === null, matches };
+    } catch (e) { out.checkRecords = { read: false, error: e.message }; out.reasons.push('original-scope check records unreadable'); }
+  } else {
+    out.checkRecords = { read: false, error: 'current key is not the original billing scope' };
+    out.reasons.push('key rotated: the current key cannot read the original scope\'s check records');
+  }
+  if (out.checkRecords.matches?.length) { out.finding = 'delivered'; return seal(out); }
+
+  // (b) operation state for the ORIGINAL scope.
+  try {
+    const res = await f(`${base}${OPERATION_STATE_PATH}`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ keyScope: intent.keyScope, idempotencyKey: dispatchId, requestDigest: intent.requestSha256 }) });
+    const b = await res.json().catch(() => null);
+    if (res.status !== 200 || b?.object !== OPERATION_STATE) throw new Error(`operation-state read unavailable (HTTP ${res.status})`);
+    if (b.keyScope !== intent.keyScope || b.idempotencyKey !== dispatchId || b.requestDigest !== intent.requestSha256
+        || (b.state !== 'none' && b.operationId !== intent.operationId) || typeof b.state !== 'string')
+      throw new Error('operation-state answer is for a different scope, operation or request');
+    out.operationState = { state: b.state, attempt: b.attempt ?? null, expiresAt: b.expiresAt ?? null, observedAt: b.observedAt ?? null };
+    if (COMPLETED_STATES.has(b.state)) out.finding = 'delivered';
+    else if (b.state === 'reserved') out.finding = (Number.isSafeInteger(b.expiresAt) && b.expiresAt > now) ? 'in_flight' : 'unproven';
+    else if (TERMINAL_NOT_DELIVERED.has(b.state)) out.finding = 'not_delivered_verified';
+    else out.reasons.push(`unknown operation state ${b.state}`);
+    if (b.state === 'reserved' && out.finding === 'unproven') out.reasons.push('reservation past its expiry but not yet marked expired');
+  } catch (e) { out.reasons.push(e.message); }
+  return seal(out);
+}
+// An integrity checksum for the audit trail, not authentication: the CLI and the workflow always run reconcile()
+// themselves for not_delivered and never accept a reconciliation as input.
+const unsealed = ({ evidenceSha256: _, ...r }) => r;
+function seal(r) { return { ...r, evidenceSha256: sha256(unsealed(r)) }; }
+
 // The owner's decision on an uncertain dispatch, appended to the log. Only the configured owner (GitHub user id),
-// acting in the reconciliation role, can resolve, and evidence is required.
-export function resolve(priorLog, { dispatchId, as, by, ownerId, evidence }) {
+// acting in the reconciliation role, can resolve. `delivered` only ever blocks a resend, so the owner may record it
+// with evidence. `not_delivered` releases exactly one resend and needs a reconciliation of this exact intent whose
+// finding is not_delivered_verified for the ORIGINAL scope; free text, an empty rotated-key listing, a legacy intent
+// without a scope, unreadable evidence, a completion or an in-flight reservation never qualify.
+export function resolve(priorLog, { dispatchId, as, by, ownerId, evidence, reconciliation }) {
   const who = identity(by, 'by');
   if (!Number.isSafeInteger(ownerId) || ownerId <= 0) throw new DispatchError('owner', 'the reconciliation owner id is not configured');
   if (who.id !== ownerId || who.role !== RECONCILE_ROLE)
     throw new DispatchError('owner', `only the reconciliation owner (GitHub id ${ownerId}, role ${RECONCILE_ROLE}) can resolve a dispatch`);
   if (stateOf(priorLog, dispatchId) !== 'uncertain') throw new DispatchError('resolve', `${dispatchId} is not uncertain`);
-  if (!['delivered', 'not_delivered'].includes(as)) throw new DispatchError('resolve', 'as must be delivered or not_delivered');
-  if (typeof evidence !== 'string' || evidence.trim().length < 8) throw new DispatchError('resolve', 'evidence is required');
-  const src = lastFor(priorLog, dispatchId);
-  return { ...src, state: 'resolved', as, by: who, evidence, at: new Date().toISOString(), producer: PRODUCER };
-}
-
-// Reads the key's completed-check records and matches the uncertain dispatch exactly: a record whose operationId and
-// requestDigest equal the ones the intent recorded is that request, completed and billed. No match across a complete
-// listing means no completion is recorded for it. Either way the owner records the decision with resolve().
-export async function reconcile(priorLog, dispatchId, { key, fetch: f = globalThis.fetch, api = 'https://api.curbi.io', maxPages = 50 } = {}) {
-  const sub = lastFor(priorLog, dispatchId);
-  if (!sub || !['submitted', 'uncertain'].includes(sub.state)) throw new DispatchError('reconcile', `${dispatchId} is not uncertain`);
-  if (typeof key !== 'string' || !KEY_RE.test(key)) throw new DispatchError('key', 'reconciliation reads /v1/check-records with the team key');
-  const matches = []; let cursor = null, pages = 0, complete = false, coverageFrom = null, historicalComplete = null;
-  do {
-    const res = await f(`${api.replace(/\/$/, '')}/v1/check-records${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
-      { headers: { accept: 'application/json', authorization: `Bearer ${key}` } });
-    const body = await res.json().catch(() => null);
-    if (res.status !== 200 || body?.object !== 'curbi.key.check-records' || !Array.isArray(body.records))
-      throw new DispatchError('reconcile', `check-records read failed: HTTP ${res.status}`);
-    coverageFrom = body.coverageFrom ?? null; historicalComplete = body.historicalComplete ?? null;
-    for (const r of body.records) if (r.operationId === sub.operationId && r.requestDigest === sub.requestSha256) matches.push(r);
-    cursor = body.nextCursor; pages++; complete = cursor === null;
-  } while (cursor && pages < maxPages);
-  const finding = matches.length ? 'delivered' : complete ? 'no_record' : 'incomplete_listing';
-  return { dispatchId, operationId: sub.operationId, requestDigest: sub.requestSha256, submittedAt: sub.at, finding,
-    complete, coverageFrom, historicalComplete, matches };
+  const src = intentFor(priorLog, dispatchId);
+  let proof = null;
+  if (as === 'delivered') {
+    if (typeof evidence !== 'string' || evidence.trim().length < 8) throw new DispatchError('resolve', 'evidence is required');
+  } else if (as === 'not_delivered') {
+    const r = reconciliation;
+    if (!src.keyScope) throw new DispatchError('unproven', 'legacy intent without a billing scope: it can never be released for a resend');
+    if (!r || r.object !== 'curbi.dogfood.gate2-reconciliation.v1' || r.evidenceSha256 !== sha256(unsealed(r)))
+      throw new DispatchError('unproven', 'not_delivered needs a reconciliation from the billing side, not an assertion');
+    if (r.dispatchId !== dispatchId || r.intentAttempt !== src.attempt || r.intentAt !== src.at || r.originalScope !== src.keyScope
+        || r.operationId !== src.operationId || r.requestDigest !== src.requestSha256)
+      throw new DispatchError('unproven', 'the reconciliation is not for this exact intent, its original billing scope and request');
+    // The billing side must have been observed after this intent was recorded, or it cannot speak for this attempt.
+    if (!(Date.parse(r.operationState?.observedAt) >= Date.parse(src.at)))
+      throw new DispatchError('unproven', 'the billing evidence predates this intent');
+    if (r.finding !== 'not_delivered_verified' || !TERMINAL_NOT_DELIVERED.has(r.operationState?.state))
+      throw new DispatchError('unproven', `the original scope does not prove non-delivery (finding: ${r.finding}); the resend stays blocked`);
+    proof = { finding: r.finding, originalScope: r.originalScope, operationState: r.operationState, evidenceSha256: r.evidenceSha256, checkedAt: r.checkedAt };
+  } else throw new DispatchError('resolve', 'as must be delivered or not_delivered');
+  const { attempt: _a, priorState: _p, ...base } = src;
+  return { ...base, state: 'resolved', as, by: who, evidence: evidence ?? null, proof, at: new Date().toISOString(), producer: PRODUCER };
 }

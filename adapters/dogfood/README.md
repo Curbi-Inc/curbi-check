@@ -51,4 +51,25 @@ written before it is posted, becomes exactly one metered check on the team key.
   request SHA-256). `mode: resolve` records the decision with evidence; only the configured owner's GitHub id,
   acting as CAIO, can resolve. States: `delivered` (never sent again), `refused` (documented 4xx: not checked; may be
   sent again), `uncertain` (no confirmed outcome, 409 or 5xx: nothing more is sent until resolved).
+- **Key rotation.** Each intent records `keyScope` = `ks_` + the first 40 hex of SHA-256(`curbi.key-scope.v1:` +
+  SHA-256(key)): a non-secret identifier of the billing scope production uses (the key's hash), which the billing
+  side can compute and which cannot authenticate. `send` refuses a key outside the intent's scope. A resend after an
+  uncertain dispatch needs `resolve --as not_delivered`, which runs `reconcile` itself and is refused unless billing
+  evidence **from the original scope** proves this exact operation (scope, Idempotency-Key, request digest,
+  operation id, this intent's attempt, observed after the intent) terminally not delivered: `expired`, `cancelled`,
+  or never reserved. A completion, an in-flight reservation, an unreadable original scope, a rotated key's empty
+  listing, an empty same-key listing (`historicalComplete:false`), free text, or a legacy intent without a scope all
+  keep it blocked. `resolve --as delivered` (which only ever blocks a resend) still takes the owner's evidence.
+- **Billing-side contract the release path needs (not in production today).** The public API cannot read another
+  key's scope, and its check-record export proves completions only. Until the billing side serves this read, an
+  uncertain dispatch can only be resolved `delivered` (or the author sends a new draft):
+
+  `POST /v1/operations/lookup`, authenticated by any active key of the same billing customer, body
+  `{keyScope, idempotencyKey, requestDigest}`. The server finds the customer's key (active or revoked) whose
+  `ks_…` scope matches, reads the reservation `usage:<that key hash>:<idempotencyKey>`, refuses (409) if its binding
+  differs from `requestDigest`, and returns `{object: "curbi.key.operation-state.v1", keyScope, idempotencyKey,
+  requestDigest, operationId, state, attempt, expiresAt, observedAt}` with `state` one of `none` (never reserved),
+  `reserved`, `outbox`, `accepted_by_meter`, `manual_review`, `expired`, `cancelled`; a `reserved` reservation past
+  `expiresAt` is reported `expired`, since `/complete` refuses it. Reservations must be retained at least as long as
+  the producer's 90-day log. No retired key is re-enabled.
 - Dispatches run one at a time (`concurrency: gate2-draft-producer`). Results are unsigned and not PAP receipts.

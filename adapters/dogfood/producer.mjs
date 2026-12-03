@@ -10,9 +10,10 @@
 //   send    <draft args> --attempt A --log-in log.jsonl --log-out log.jsonl [--summary out.md]
 //           send the one check; refuses unless log.jsonl already holds this attempt's intent
 //   submit  <draft args> --attempt A [--log-in prior.jsonl] --log-out log.jsonl   intent, written to --log-out, then send
-//   reconcile --dispatch-id ID --log-in log.jsonl                                 exact match against /v1/check-records
+//   reconcile --dispatch-id ID --log-in log.jsonl          evidence from the intent's ORIGINAL billing scope only
 //   resolve --dispatch-id ID --as delivered|not_delivered --by-login L --by-id N --role CAIO --owner-id N
-//           --evidence TEXT --log-in log.jsonl --log-out log.jsonl
+//           [--evidence TEXT] --log-in log.jsonl --log-out log.jsonl
+//           not_delivered reconciles first and is refused unless the original scope proves non-delivery
 //
 // --consent given records consent to CONSENT_TEXT (src/producer.mjs), the exact text the dispatch form shows.
 // The key comes only from the CURBI_TEAM_DOGFOOD_KEY environment variable and is never printed.
@@ -73,8 +74,11 @@ try {
     console.log(JSON.stringify(await reconcile(logIn(), opt['dispatch-id'], { key, api }), null, 2));
   } else if (cmd === 'resolve') {
     const prior = logIn();
+    // not_delivered: the billing evidence is read here, now, from the original scope. It is never taken as input.
+    const reconciliation = opt.as === 'not_delivered' ? await reconcile(prior, opt['dispatch-id'], { key, api }) : undefined;
+    if (reconciliation) console.log(JSON.stringify(reconciliation, null, 2));
     writeLog([...prior, resolve(prior, { dispatchId: opt['dispatch-id'], as: opt.as, evidence: opt.evidence, ownerId: Number(opt['owner-id']),
-      by: { login: opt['by-login'], id: Number(opt['by-id']), role: opt.role } })]);
+      by: { login: opt['by-login'], id: Number(opt['by-id']), role: opt.role }, reconciliation })]);
     console.log(`resolved ${opt['dispatch-id']} as ${opt.as}`);
   } else throw new DispatchError('usage', 'command must be id, intent, send, submit, reconcile or resolve');
 } catch (e) {
