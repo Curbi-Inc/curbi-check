@@ -14,6 +14,7 @@ on:
       dispatch_id: {type: string, required: false, default: ''}
       resolution: {type: string, required: false, default: ''}
       evidence: {type: string, required: false, default: ''}
+      reconcile_owner_id: {type: string, required: true, description: 'GitHub user id of the reconciliation owner (CAIO); only they can resolve'}
     secrets:
       CURBI_TEAM_DOGFOOD_KEY: {required: false}
     outputs:
@@ -48,3 +49,4 @@ jobs:
           dispatch-id: ${{ inputs.dispatch_id }}
           resolution: ${{ inputs.resolution }}
           evidence: ${{ inputs.evidence }}
+          owner-id: ${{ inputs.reconcile_owner_id }}

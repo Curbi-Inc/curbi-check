@@ -31,21 +31,24 @@ written before it is posted, becomes exactly one metered check on the team key.
 
 - **Trigger:** `workflow_dispatch` in the private repo (`gate2-draft-check`). The author pastes the draft, picks their
   role and ticks consent. GitHub authenticates the dispatcher (write access); a re-run by anyone else is refused.
-- **Key:** `CURBI_TEAM_DOGFOOD_KEY` from the protected environment `gate2-dogfood`, sent as `Authorization: Bearer`
-  with every check. Without it nothing is sent, because an unmetered check would not count.
-- **One check per draft:** the harness rendering (fenced blocks dropped, the attestation paragraph set aside), sent as a
-  single-case batch `{policy, cases:[{id: dispatchId, reply}]}`. A rendered draft over 4,000 characters is refused,
-  never split. The dispatch ID travels as the case `id` (the contract refuses unknown top-level fields) and must come
-  back as `results[0].id`.
-- **Stable dispatch ID:** `dsp_` + SHA-256 of the submitter's GitHub user id, role, checked text and policy. The same
-  draft from the same person is the same ID across runs and producer upgrades.
+- **Key and idempotency:** `CURBI_TEAM_DOGFOOD_KEY` from the protected environment `gate2-dogfood`, sent as
+  `Authorization: Bearer`, plus `Idempotency-Key: <dispatch ID>` on every check (the paid gate refuses a check
+  without one). A missing or malformed key stops the run before anything is recorded or sent.
+- **One check per draft:** the harness rendering (fenced blocks dropped, the attestation paragraph set aside), sent as
+  one case `{policy, cases:[{id: dispatchId, reply}]}`. A rendered draft over 4,000 characters is refused, never split.
+  Every attempt sends byte-identical bodies, so a replay with the same key matches the same reservation.
+- **Stable dispatch ID:** `dsp_` + the first 56 hex of SHA-256 over the submitter's GitHub user id, role, checked text
+  and policy: exactly 60 characters, so the checker's 60-character case id echoes it unchanged, and it is the
+  Idempotency-Key too. The same draft from the same person is the same ID across runs, upgrades and key rotation.
+- **Recorded before sending:** the `submitted` intent (with the request SHA-256 and the expected `operationId`) is
+  uploaded as the artifact `gate2-intent-<id>` before the paid request; `send` refuses unless that attempt's intent is
+  the log's last word. The outcome is uploaded as `gate2-dispatch-<id>` (both 90 days). A run lost in between leaves
+  an intent with no outcome, which blocks any re-send of that draft, under any key, until the owner reconciles it.
 - **Identity and consent:** every log entry carries `author {login, id, role}` from the GitHub run and
   `consent {given, textSha256, at}`. The form's consent text is pinned to `CONSENT_TEXT` by a test.
-- **Reconciliation log:** append-only JSONL (`curbi.dogfood.gate2-dispatch.v1`), uploaded as the artifact
-  `gate2-dispatch-<dispatchId>` (90 days) and read back before every dispatch. States: `delivered` (never sent again),
-  `refused` (documented 4xx: the reply was not checked; may be sent again), `uncertain` (transport error, 5xx, or no
-  verifiable single-case result; nothing more is sent until the owner resolves it). `mode: reconcile` lists the
-  team key's `/v1/check-records` completed within 10 minutes of the submission as candidates; `mode: resolve` records
-  the owner's decision with evidence. Owner: CAIO.
+- **Reconciliation (owner: CAIO):** `mode: reconcile` reads the key's `/v1/check-records` and matches the dispatch
+  exactly: `requestDigest` = the recorded request SHA-256 and `operationId` = `op_` + SHA-256(dispatch ID + ':' +
+  request SHA-256). `mode: resolve` records the decision with evidence; only the configured owner's GitHub id,
+  acting as CAIO, can resolve. States: `delivered` (never sent again), `refused` (documented 4xx: not checked; may be
+  sent again), `uncertain` (no confirmed outcome, 409 or 5xx: nothing more is sent until resolved).
 - Dispatches run one at a time (`concurrency: gate2-draft-producer`). Results are unsigned and not PAP receipts.
-

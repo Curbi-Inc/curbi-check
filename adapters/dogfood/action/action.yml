@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Gate 2 authenticated draft producer: the steps behind .github/workflows/gate2-draft-producer.yml.
+# Order for a submission: read the log -> record the intent -> upload the intent artifact -> only then send the one
+# paid check -> upload the outcome. A runner lost after the intent upload leaves a `submitted` entry with no outcome,
+# which blocks any re-send of that draft until the owner reconciles it.
 # Identity comes from the GitHub run (github.actor / github.actor_id), never from an input. Inputs reach shell steps
 # only through env, never interpolated into scripts. The key is read from the api-key input and never echoed.
 name: Curbi Gate 2 draft producer
@@ -7,7 +10,7 @@ description: One authenticated, consented, metered Curbi check per team draft, w
 inputs:
   mode: {description: 'submit | reconcile | resolve', required: false, default: submit}
   draft: {description: 'The draft text, before it is posted', required: false, default: ''}
-  role: {description: 'Founder | CTO | CMO | CAIO', required: false, default: ''}
+  role: {description: 'Founder | CTO | CMO | CAIO (resolve: must be CAIO)', required: false, default: ''}
   consent: {description: 'true only when the submitter ticked the consent box', required: false, default: 'false'}
   producer-rev: {description: '40-hex curbi-check commit this producer runs from', required: true}
   api-key: {description: 'CURBI_TEAM_DOGFOOD_KEY from the protected environment', required: false, default: ''}
@@ -15,17 +18,18 @@ inputs:
   dispatch-id: {description: 'reconcile/resolve: the dispatch ID', required: false, default: ''}
   resolution: {description: 'resolve: delivered | not_delivered', required: false, default: ''}
   evidence: {description: 'resolve: the evidence for the decision', required: false, default: ''}
+  owner-id: {description: 'GitHub user id of the reconciliation owner', required: false, default: ''}
   dry-run: {description: 'true: do everything except send the check', required: false, default: 'false'}
   api: {description: 'Check API origin', required: false, default: 'https://api.curbi.io'}
 outputs:
   dispatch-id: {description: Stable dispatch ID, value: '${{ steps.id.outputs.dispatch_id }}'}
-  outcome: {description: 'delivered | findings | duplicate | dry_run | refused | uncertain | resolved | reconciled', value: '${{ steps.run.outputs.outcome }}'}
+  outcome: {description: 'delivered | findings | duplicate | dry_run | refused | uncertain | resolved | reconciled', value: '${{ steps.out.outputs.outcome }}'}
 runs:
   using: composite
   steps:
     - uses: actions/setup-node@v4
       with: {node-version: '22'}
-    - name: Identity and inputs
+    - name: Identity and dispatch ID
       id: id
       shell: bash
       env:
@@ -49,7 +53,7 @@ runs:
         else
           id="$DISPATCH_ID"
         fi
-        [[ "$id" =~ ^dsp_[a-f0-9]{64}$ ]] || { echo "::error::bad dispatch ID"; exit 2; }
+        [[ "$id" =~ ^dsp_[a-f0-9]{56}$ ]] || { echo "::error::bad dispatch ID"; exit 2; }
         echo "dispatch_id=$id" >> "$GITHUB_OUTPUT"
     - name: Read the reconciliation log for this dispatch ID
       shell: bash
@@ -60,9 +64,10 @@ runs:
       run: |
         set -euo pipefail
         : > "$WORK/prior.jsonl"
-        # The newest unexpired artifact for this ID holds the whole history (each run uploads prior + new entries).
-        art=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=gate2-dispatch-$ID&per_page=100" \
-          --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .id // empty')
+        # Each run uploads the whole history: gate2-intent-<id> before the request, gate2-dispatch-<id> after it.
+        # The newest unexpired one of either name is the latest state.
+        list() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$1&per_page=100" --jq '.artifacts[] | select(.expired == false) | [.created_at, .id] | @tsv'; }
+        art=$( { list "gate2-dispatch-$ID"; list "gate2-intent-$ID"; } | sort | tail -1 | cut -f2)
         if [ -n "$art" ]; then
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$art/zip" > "$WORK/prior.zip"
           unzip -p "$WORK/prior.zip" gate2-dispatch.jsonl > "$WORK/prior.jsonl"
@@ -70,18 +75,67 @@ runs:
         else
           echo "prior log: none"
         fi
-    - name: Run
-      id: run
+    - name: Record the intent before any request
+      id: intent
+      if: inputs.mode == 'submit'
       shell: bash
       env:
         P: ${{ github.action_path }}/../producer.mjs
-        MODE: ${{ inputs.mode }}
         ROLE: ${{ inputs.role }}
         CONSENT: ${{ inputs.consent }}
         REV: ${{ inputs.producer-rev }}
         DRY: ${{ inputs.dry-run }}
         ACTOR: ${{ github.actor }}
         ACTOR_ID: ${{ github.actor_id }}
+        ATTEMPT: ${{ github.run_id }}.${{ github.run_attempt }}
+        CURBI_TEAM_DOGFOOD_KEY: ${{ inputs.api-key }}
+        WORK: ${{ runner.temp }}/gate2
+      run: |
+        set -euo pipefail
+        [ "$CONSENT" = true ] || { echo "::error::consent was not given; nothing is sent"; exit 2; }
+        dry=(); [ "$DRY" = true ] && dry=(--dry-run)
+        out=$(node "$P" intent --draft "$WORK/draft.md" --role "$ROLE" --author-login "$ACTOR" --author-id "$ACTOR_ID" \
+          --consent given --producer-rev "$REV" --attempt "$ATTEMPT" --log-in "$WORK/prior.jsonl" --log-out "$WORK/gate2-dispatch.jsonl" "${dry[@]}")
+        echo "$out"; echo "${out}" >> "$GITHUB_OUTPUT"
+    - name: Persist the intent (the paid request is not sent unless this upload succeeds)
+      if: inputs.mode == 'submit' && steps.intent.outputs.next == 'send'
+      uses: actions/upload-artifact@v4
+      with:
+        name: gate2-intent-${{ steps.id.outputs.dispatch_id }}
+        path: ${{ runner.temp }}/gate2/gate2-dispatch.jsonl
+        retention-days: 90
+        if-no-files-found: error
+    - name: Send the one check
+      id: send
+      if: inputs.mode == 'submit' && steps.intent.outputs.next == 'send'
+      shell: bash
+      env:
+        P: ${{ github.action_path }}/../producer.mjs
+        ROLE: ${{ inputs.role }}
+        REV: ${{ inputs.producer-rev }}
+        ACTOR: ${{ github.actor }}
+        ACTOR_ID: ${{ github.actor_id }}
+        ATTEMPT: ${{ github.run_id }}.${{ github.run_attempt }}
+        CURBI_TEAM_DOGFOOD_KEY: ${{ inputs.api-key }}
+        CURBI_API: ${{ inputs.api }}
+        WORK: ${{ runner.temp }}/gate2
+      run: |
+        set -uo pipefail
+        node "$P" send --draft "$WORK/draft.md" --role "$ROLE" --author-login "$ACTOR" --author-id "$ACTOR_ID" --consent given \
+          --producer-rev "$REV" --attempt "$ATTEMPT" --log-in "$WORK/gate2-dispatch.jsonl" --log-out "$WORK/gate2-dispatch.jsonl" \
+          --summary "$WORK/summary.md"
+        echo "code=$?" >> "$GITHUB_OUTPUT"
+    - name: Reconcile or resolve (owner)
+      id: owner
+      if: inputs.mode == 'reconcile' || inputs.mode == 'resolve'
+      shell: bash
+      env:
+        P: ${{ github.action_path }}/../producer.mjs
+        MODE: ${{ inputs.mode }}
+        ROLE: ${{ inputs.role }}
+        ACTOR: ${{ github.actor }}
+        ACTOR_ID: ${{ github.actor_id }}
+        OWNER_ID: ${{ inputs.owner-id }}
         ID: ${{ steps.id.outputs.dispatch_id }}
         RESOLUTION: ${{ inputs.resolution }}
         EVIDENCE: ${{ inputs.evidence }}
@@ -89,35 +143,38 @@ runs:
         CURBI_API: ${{ inputs.api }}
         WORK: ${{ runner.temp }}/gate2
       run: |
+        set -euo pipefail
+        if [ "$MODE" = reconcile ]; then
+          node "$P" reconcile --dispatch-id "$ID" --log-in "$WORK/prior.jsonl" | tee "$WORK/reconcile.json"
+          { echo '### Gate 2 reconciliation'; echo '```json'; cat "$WORK/reconcile.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        else
+          node "$P" resolve --dispatch-id "$ID" --as "$RESOLUTION" --by-login "$ACTOR" --by-id "$ACTOR_ID" --role "$ROLE" \
+            --owner-id "$OWNER_ID" --evidence "$EVIDENCE" --log-in "$WORK/prior.jsonl" --log-out "$WORK/gate2-dispatch.jsonl"
+          echo "Resolved \`$ID\` as $RESOLUTION by $ACTOR (GitHub id $ACTOR_ID)." >> "$GITHUB_STEP_SUMMARY"
+        fi
+    - name: Outcome
+      id: out
+      if: always() && steps.id.outputs.dispatch_id != ''
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        NEXT: ${{ steps.intent.outputs.next }}
+        CODE: ${{ steps.send.outputs.code }}
+        OWNER: ${{ steps.owner.outcome }}
+        WORK: ${{ runner.temp }}/gate2
+      run: |
         set -uo pipefail
-        cp "$WORK/prior.jsonl" "$WORK/gate2-dispatch.jsonl"
-        case "$MODE" in
-          submit)
-            [ "$CONSENT" = true ] || { echo "::error::consent was not given; nothing is sent"; exit 2; }
-            dry=(); [ "$DRY" = true ] && dry=(--dry-run)
-            node "$P" submit --draft "$WORK/draft.md" --role "$ROLE" --author-login "$ACTOR" --author-id "$ACTOR_ID" \
-              --consent given --producer-rev "$REV" --log-in "$WORK/prior.jsonl" --log-out "$WORK/gate2-dispatch.jsonl" \
-              --summary "$WORK/summary.md" "${dry[@]}"
-            code=$?
-            [ -f "$WORK/summary.md" ] && cat "$WORK/summary.md" >> "$GITHUB_STEP_SUMMARY"
-            case $code in
-              0) o=$(tail -1 "$WORK/gate2-dispatch.jsonl" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const e=JSON.parse(s);console.log({delivered:"delivered",duplicate_skipped:"duplicate",dry_run:"dry_run"}[e.state])})');;
-              1) o=findings;; 3) o=refused;; 4) o=uncertain;; *) o=error;;
-            esac
-            echo "outcome=$o" >> "$GITHUB_OUTPUT"
-            # Findings are a verdict on the draft, not a failed run. Refused, uncertain and errors fail the job.
-            [ $code -le 1 ] || exit $code ;;
-          reconcile)
-            node "$P" reconcile --dispatch-id "$ID" --log-in "$WORK/prior.jsonl" | tee "$WORK/candidates.json" || exit 2
-            { echo '### Gate 2 reconciliation candidates'; echo '```json'; cat "$WORK/candidates.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-            echo "outcome=reconciled" >> "$GITHUB_OUTPUT" ;;
-          resolve)
-            node "$P" resolve --dispatch-id "$ID" --as "$RESOLUTION" --by "$ACTOR" --evidence "$EVIDENCE" \
-              --log-in "$WORK/prior.jsonl" --log-out "$WORK/gate2-dispatch.jsonl" || exit 2
-            echo "Resolved \`$ID\` as $RESOLUTION by $ACTOR." >> "$GITHUB_STEP_SUMMARY"
-            echo "outcome=resolved" >> "$GITHUB_OUTPUT" ;;
-          *) echo "::error::mode must be submit, reconcile or resolve"; exit 2 ;;
+        [ -f "$WORK/summary.md" ] && cat "$WORK/summary.md" >> "$GITHUB_STEP_SUMMARY"
+        case "$MODE:$NEXT:$CODE" in
+          submit:skip:*) o=duplicate ;; submit:dry_run:*) o=dry_run ;;
+          submit:send:0) o=delivered ;; submit:send:1) o=findings ;; submit:send:3) o=refused ;; submit:send:4) o=uncertain ;;
+          reconcile:*) o=$([ "$OWNER" = success ] && echo reconciled || echo error) ;;
+          resolve:*) o=$([ "$OWNER" = success ] && echo resolved || echo error) ;;
+          *) o=error ;;
         esac
+        echo "outcome=$o" >> "$GITHUB_OUTPUT"; echo "outcome: $o"
+        # Findings are a verdict on the draft, not a failed run. Refused, uncertain and errors fail the job.
+        case "$o" in delivered|findings|duplicate|dry_run|reconciled|resolved) exit 0 ;; *) exit 1 ;; esac
     - name: Keep the reconciliation log
       if: always() && steps.id.outputs.dispatch_id != '' && inputs.mode != 'reconcile'
       uses: actions/upload-artifact@v4
@@ -125,4 +182,4 @@ runs:
         name: gate2-dispatch-${{ steps.id.outputs.dispatch_id }}
         path: ${{ runner.temp }}/gate2/gate2-dispatch.jsonl
         retention-days: 90
-        if-no-files-found: error
+        if-no-files-found: ignore   # no log is written when nothing was recorded (e.g. consent refused)

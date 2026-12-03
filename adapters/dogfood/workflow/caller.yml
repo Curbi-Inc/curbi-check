@@ -17,7 +17,7 @@ on:
         type: string
         required: false
       role:
-        description: 'Your role'
+        description: 'Your role (resolve: CAIO only)'
         type: choice
         options: [Founder, CTO, CMO, CAIO]
         required: true
@@ -52,4 +52,5 @@ jobs:
       dispatch_id: ${{ inputs.dispatch_id }}
       resolution: ${{ inputs.resolution }}
       evidence: ${{ inputs.evidence }}
+      reconcile_owner_id: '208882959'   # BuildOnThis, the GitHub account the CAIO acts as
     secrets: inherit
