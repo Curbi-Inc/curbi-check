@@ -1,54 +1,37 @@
-# TEMPORARY diagnostic (branch caio/diag-minirace only). Per runner machine: CPU and PKU; the packages.yml Python suite
-# exactly as CI runs it, on the released code (69e9c8e), the shared-engine commit (dbb882e) and the flag fix (bd2c80b);
-# and a repro where one V8 isolate runs hot (optimized) code before a second isolate is created on another thread,
-# with mini-racer's default flags and with --no-memory-protection-keys.
+# TEMPORARY diagnostic (branch caio/diag-minirace only). The packages.yml Python 3.11 job, step for step, run once per
+# job, 20 jobs each on the shared-engine commit (dbb882e) and the V8 flag commit (bd2c80b). Counts segfaults.
 name: diag-pku
 on: push
 permissions: {contents: read}
 jobs:
-  probe:
+  python:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: {python: ['3.11'], shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]}
+      matrix: {commit: [dbb882ecb2d88a67cb32e08473a859996e124897, bd2c80b5ca94ba9c55a8480ae97ba97594b1b739], shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]}
     steps:
       - uses: actions/checkout@v4
-        with: {fetch-depth: 0, persist-credentials: false}
+        with: {ref: '${{ matrix.commit }}', persist-credentials: false}
       - uses: actions/setup-python@v5
-        with: {python-version: '${{ matrix.python }}'}
-      - run: python -m pip install -r packages/llamaindex/requirements-test.txt twine==7.0.0
-      - name: Build wheels for three commits
+        with: {python-version: '3.11'}
+      - name: Install pinned build and framework test dependencies
+        run: python -m pip install -r packages/llamaindex/requirements-test.txt twine==7.0.0
+      - name: Build and inspect both distributions
+        run: |
+          python -m build packages/curbi-langchain --outdir release-dist/langchain
+          python -m build packages/llamaindex --outdir release-dist/llamaindex
+          python -m build packages/decisions-py --outdir release-dist/decisions
+          python -m build packages/curbi-openai-agents --outdir release-dist/openai-agents
+          python -m twine check release-dist/*/*
+      - name: Test installed wheels, not source imports
         shell: bash
         run: |
-          for c in 69e9c8e dbb882e bd2c80b; do
-            rm -rf /tmp/src && git worktree add -f /tmp/src $c -q
-            for p in curbi-langchain llamaindex decisions-py curbi-openai-agents; do python -m build /tmp/src/packages/$p --outdir "$RUNNER_TEMP/w-$c/$p" >/dev/null; done
-            git worktree remove --force /tmp/src
-          done
-      - name: Probe
-        shell: bash
-        run: |
-          set +e; cd "$RUNNER_TEMP"
-          pku=$(grep -qw pku /proc/cpuinfo && echo yes || echo no); cpu=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)
-          cat > repro.py <<'PY'
-          import sys, threading
-          from py_mini_racer import MiniRacer, init_mini_racer
-          if sys.argv[1] == "flag": init_mini_racer(flags=("--single-threaded", "--no-memory-protection-keys"))
-          HOT = "function f(n){var s=0;for(var i=0;i<n;i++){s+=(i*7)%13;s=s^(i<<1);}return s}var a=[];for(var j=0;j<300;j++){a.push(f(20000));JSON.stringify({k:a.slice(-5)}).replace(/[0-9]+/g,'x')}a.length"
-          keep = []
-          def make(): r = MiniRacer(); r.eval(HOT); keep.append(r)
-          for _ in range(4):
-              t = threading.Thread(target=make); t.start(); t.join()
-          print("ok", len(keep))
-          PY
-          suite() { python -m pytest "$GITHUB_WORKSPACE/packages/curbi-langchain/tests" "$GITHUB_WORKSPACE/packages/llamaindex/tests" "$GITHUB_WORKSPACE/packages/decisions-py/tests" "$GITHUB_WORKSPACE/packages/curbi-openai-agents/tests" -q > out 2>&1; echo $?; }
-          res=""
-          for c in 69e9c8e dbb882e bd2c80b; do
-            python -m pip install -q "$RUNNER_TEMP"/w-$c/*/*.whl && python -m pip install -q --force-reinstall --no-deps "$RUNNER_TEMP"/w-$c/*/*.whl && python -m pip check >/dev/null || echo "INSTALL FAILED $c"
-            python -c "import curbi_langchain,curbi_openai_agents,py_mini_racer;print('installed',curbi_langchain.__version__)"
-            f=0; for i in 1 2; do e=$(suite); [ "$e" != 0 ] && { f=$((f+1)); echo "exit $e"; grep -m1 -A3 "Current thread" out; tail -3 out; }; done; res="$res $c=$f/2"
-          done
-          d=0; g=0; for i in 1 2 3; do python repro.py default >/dev/null 2>&1 || d=$((d+1)); python repro.py flag >/dev/null 2>&1 || g=$((g+1)); done
-          line="PROBE shard=${{ matrix.shard }} pku=$pku cpu=\"$cpu\" suite_failures:$res hot_repro_default=$d/3 hot_repro_flag=$g/3"
-          echo "$line"; echo "$line" >> "$GITHUB_STEP_SUMMARY"
+          set +e
+          python -m pip install release-dist/*/*.whl
+          python -m pip check
+          cd "$RUNNER_TEMP"
+          python -c "import curbi_langchain,curbi_llamaindex,curbi_decisions,curbi_openai_agents;assert all('site-packages' in m.__file__ for m in (curbi_langchain,curbi_llamaindex,curbi_decisions,curbi_openai_agents))"
+          python -m pytest "$GITHUB_WORKSPACE/packages/curbi-langchain/tests" "$GITHUB_WORKSPACE/packages/llamaindex/tests" "$GITHUB_WORKSPACE/packages/decisions-py/tests" "$GITHUB_WORKSPACE/packages/curbi-openai-agents/tests" -q > out 2>&1
+          c=$?; tail -1 out; grep -m1 -A4 "Current thread" out
+          echo "EXACT commit=${{ matrix.commit }} shard=${{ matrix.shard }} exit=$c cpu=\"$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)\" pku=$(grep -qw pku /proc/cpuinfo && echo yes || echo no)"
