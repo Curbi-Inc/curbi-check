@@ -34,23 +34,55 @@ def _vendored() -> tuple[dict, dict[str, str]]:
     return pin, srcs
 
 
-class LocalChecker:
-    """`check(policy, reply, record)` returns the same CheckResult the hosted API returns for that input."""
+# One V8 engine per process, shared by every LocalChecker (keyed by the verified sources' digest). It is created once,
+# under a lock, on a dedicated thread, and never freed. Creating a fresh MiniRacer per checker let a native context be
+# created inside an agent's tool worker thread while an earlier one was being freed by the garbage collector on
+# another thread, and could bind a context to a caller's event loop; CI on GitHub runners segfaulted inside
+# mr_init_context. With one long-lived engine neither can happen. V8 isolates are single-threaded, so every
+# evaluation goes through one process-wide lock.
+_ENGINES: dict[str, object] = {}
+_ENGINE_LOCK = threading.Lock()
+_EVAL_LOCK = threading.Lock()
 
-    def __init__(self):
+
+def _engine(srcs: dict[str, str]):
+    key = hashlib.sha256(json.dumps(srcs, sort_keys=True).encode()).hexdigest()
+    with _ENGINE_LOCK:
+        if key in _ENGINES:
+            return _ENGINES[key]
         try:
             from py_mini_racer import MiniRacer
         except ImportError as e:
             raise CurbiCheckError("LocalChecker needs the 'mini-racer' package") from e
-        self.pin, srcs = _vendored()
-        self._ctx = MiniRacer()
-        self._lock = threading.Lock()
-        self._ctx.eval(_BOOT)
-        for name, src in srcs.items():
-            self._ctx.eval(f"__define({json.dumps(name)},{json.dumps(src)})")
-        self._ctx.eval("var __api=require('./check-api.js');"
-                       "function __run(b){try{return JSON.stringify({ok:__api.runCheck(JSON.parse(b))})}"
-                       "catch(e){return JSON.stringify({error:String(e&&e.message||e)})}}")
+        made: dict = {}
+
+        def build():  # a thread with no running event loop, so the engine owns its own loop thread
+            try:
+                ctx = MiniRacer()
+                ctx.eval(_BOOT)
+                for name, src in srcs.items():
+                    ctx.eval(f"__define({json.dumps(name)},{json.dumps(src)})")
+                ctx.eval("var __api=require('./check-api.js');"
+                         "function __run(b){try{return JSON.stringify({ok:__api.runCheck(JSON.parse(b))})}"
+                         "catch(e){return JSON.stringify({error:String(e&&e.message||e)})}}")
+                made["ctx"] = ctx
+            except BaseException as e:  # reported to the caller below
+                made["error"] = e
+
+        t = threading.Thread(target=build, name="curbi-local-checker-engine", daemon=True)
+        t.start(); t.join()
+        if "error" in made:
+            raise CurbiCheckError(f"local checker did not start: {type(made['error']).__name__}: {made['error']}") from made["error"]
+        _ENGINES[key] = made["ctx"]
+        return made["ctx"]
+
+
+class LocalChecker:
+    """`check(policy, reply, record)` returns the same CheckResult the hosted API returns for that input."""
+
+    def __init__(self):
+        self.pin, srcs = _vendored()          # verified on every construction; a tampered file is refused
+        self._ctx = _engine(srcs)
 
     @property
     def version(self) -> str:
@@ -59,7 +91,7 @@ class LocalChecker:
     def check(self, policy: dict, reply: str, record: dict | None = None, *, metered: bool = False) -> dict:
         body = {"policy": policy, "reply": reply, **({"record": record} if record is not None else {})}
         try:
-            with self._lock:
+            with _EVAL_LOCK:
                 out = json.loads(self._ctx.call("__run", json.dumps(body)))
         except Exception as e:  # engine failure fails closed
             raise CurbiCheckError(f"local check did not complete: {type(e).__name__}: {e}") from e
