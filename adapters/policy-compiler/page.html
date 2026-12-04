@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The page sends nothing: there is no connect-src, and nothing loads from another origin. -->
+<meta http-equiv="Content-Security-Policy" content="<!--CSP-->">
+<title>Curbi policy compiler</title>
+<style>
+  :root { --bg: #ffffff; --fg: #1b1d21; --muted: #5d636e; --line: #d9dce1; --panel: #f6f7f9; --accent: #1f5fbf; --ok: #1e7a46; --warn: #9a5b00; --bad: #b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #14161a; --fg: #e8eaee; --muted: #a3a9b4; --line: #2f333b; --panel: #1c1f24; --accent: #7aa7ff; --ok: #5fc58b; --warn: #e3a64a; --bad: #ff8a80; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; } h2 { font-size: 1.1rem; margin: 28px 0 8px; }
+  p { margin: 6px 0; color: var(--muted); }
+  textarea { width: 100%; min-height: 150px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); font: inherit; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+  button, select, input[type=text] { font: inherit; padding: 7px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #status { font-weight: 600; margin-top: 16px; }
+  #status[data-status=compiled] { color: var(--ok); } #status[data-status=compiled_with_flags] { color: var(--warn); } #status[data-status=rejected] { color: var(--bad); }
+  table { width: 100%; border-collapse: collapse; font-size: .95rem; } td { border-top: 1px solid var(--line); padding: 6px 8px; vertical-align: top; white-space: pre-wrap; }
+  td:nth-child(2) { white-space: nowrap; color: var(--muted); }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px; overflow-x: auto; font-size: .85rem; }
+  ul { padding-left: 20px; } li { margin: 6px 0; } li.note { color: var(--muted); } .q { font-style: italic; }
+  a { color: var(--accent); word-break: break-all; } footer { margin-top: 36px; font-size: .85rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Curbi policy compiler</h1>
+  <p>Describe what an agent must not say, which prices are approved, and which actions need a record before the agent can claim them. This page turns the description into a Curbi policy and checks the result. It runs in your browser: nothing is sent anywhere, and there is no account.</p>
+  <p>You can also paste a policy draft as JSON.</p>
+  <textarea id="input" spellcheck="false" placeholder="Never promise a refund without checking Stripe. Never quote a price that isn't in the policy. Pro costs $49/month."></textarea>
+  <div class="row">
+    <button class="primary" id="compile">Compile</button>
+    <select id="example" aria-label="Load an example"><option value="">Load an example…</option><!--EXAMPLES--></select>
+  </div>
+  <div id="status" role="status"></div>
+  <section id="statements-block" hidden><h2>What each sentence became</h2><table><tbody id="statements"></tbody></table></section>
+  <section id="questions-block" hidden><h2>Questions</h2><ul id="questions"></ul><button id="recompile">Compile with these answers</button></section>
+  <section id="flags-block" hidden><h2>Flags and notes</h2><ul id="flags"></ul></section>
+  <section id="policy-block" hidden>
+    <h2>Policy</h2>
+    <p id="validation"></p>
+    <details><summary>Example replies run through the checker</summary><ul id="examples"></ul></details>
+    <pre id="policy"></pre>
+    <div class="row"><button id="copy">Copy</button><button id="download">Download policy.json</button></div>
+  </section>
+  <section id="next-block" hidden><h2>Use the policy</h2><ul id="next"></ul></section>
+  <footer>
+    <span id="version"></span>. Deterministic: fixed templates and patterns, no model. A valid policy is not a complete one; review it before use.
+    Curbi checks replies against the rules you set and reports findings. What happens next is your decision.
+  </footer>
+</main>
+<!--SCRIPTS-->
+</body>
+</html>

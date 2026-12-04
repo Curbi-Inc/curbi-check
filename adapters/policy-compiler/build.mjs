@@ -1,0 +1,64 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Curbi, Inc.
+// Builds the policy compiler page: the compiler, validate_policy (mcp/mcp-handler.mjs), the checker and the policy
+// schema. Deterministic: the same commit always builds the same bytes. Two targets:
+//   --target site --out-dir DIR   index.html + js/*, same-origin files only, no inline script. Works under curbi.io's
+//                                 current header (script-src 'self'; connect-src 'self'). This is what gets hosted.
+//   --target file --out FILE      one self-contained offline file (inline scripts, data: modules), for download.
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { createHash } from 'node:crypto';
+
+const root = new URL('../../', import.meta.url), read = p => readFileSync(new URL(p, root), 'utf8');
+const arg = (k, d) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : d);
+const target = arg('--target', 'site');
+const sha = s => createHash('sha256').update(s).digest('hex');
+// Modules: [file name in the build, source path, {original import -> new import}].
+const MODULES = [
+  ['proof.mjs', 'proof/src/proof.mjs', {}],
+  ['mcp-handler.mjs', 'mcp/mcp-handler.mjs', { '../proof/src/proof.mjs': './proof.mjs' }],
+  ['compiler.mjs', 'adapters/policy-compiler/compiler.mjs', {}],
+  ['validate.mjs', 'adapters/policy-compiler/validate.mjs', { '../../mcp/mcp-handler.mjs': './mcp-handler.mjs', './compiler.mjs': './compiler.mjs' }],
+  ['ui.mjs', 'adapters/policy-compiler/ui.mjs', { './compiler.mjs': './compiler.mjs', './validate.mjs': './validate.mjs' }],
+];
+function moduleSource([, path, rewrites], rename = x => x) {
+  let src = read(path);
+  for (const [from, to] of Object.entries(rewrites)) {
+    const needle = `from '${from}'`;
+    if (!src.includes(needle)) throw new Error(`${path}: expected import ${from}`);
+    src = src.split(needle).join(`from '${rename(to)}'`);
+  }
+  // Only relative imports can break when files move; node: lines inside mcp-handler's generated-test template are text.
+  const left = [...src.matchAll(/^\s*import\s[^\n]*from\s+'(\.{1,2}\/[^']+)'/gm)].map(m => m[1]).filter(m => !Object.values(rewrites).map(rename).includes(m));
+  if (left.length) throw new Error(`${path}: unrewritten import ${left[0]}`);
+  return src;
+}
+const schemaJs = `window.CURBI_POLICY_SCHEMA = ${JSON.stringify(JSON.parse(read('schemas/policy.v1.schema.json'))).replace(/</g, '\\u003c')};\n`;
+const esc = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+const examples = JSON.parse(read('adapters/policy-compiler/test/descriptions.json')).map(c => `<option value="${esc(c.description)}">${esc(c.domain)}</option>`).join('');
+// Function replacers: the inlined sources contain "$&" and "$`", which a string replacement would expand.
+const put = (doc, marker, value) => { if (doc.split(marker).length !== 2) throw new Error(`page.html must contain ${marker} once`); return doc.replace(marker, () => value); };
+const page = (csp, scripts) => put(put(put(read('adapters/policy-compiler/page.html'), '<!--CSP-->', csp), '<!--SCRIPTS-->', scripts), '<!--EXAMPLES-->', examples);
+
+if (target === 'site') {
+  const dir = arg('--out-dir', new URL('dist/site', import.meta.url).pathname), files = {};
+  files['js/schema.js'] = schemaJs;
+  files['js/receipts.js'] = read('checker/receipts.js');
+  files['js/check-api.js'] = read('checker/check-api.js');
+  for (const m of MODULES) files[`js/${m[0]}`] = moduleSource(m);
+  files['index.html'] = page("default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'",
+    ['js/schema.js', 'js/receipts.js', 'js/check-api.js'].map(f => `<script src="${f}"></script>`).join('\n') + '\n<script type="module" src="js/ui.mjs"></script>');
+  for (const [f, text] of Object.entries(files)) { mkdirSync(dirname(join(dir, f)), { recursive: true }); writeFileSync(join(dir, f), text); }
+  const listing = Object.keys(files).sort().map(f => `${sha(files[f])}  ${f}`).join('\n');
+  console.log(listing); console.log(`${sha(listing + '\n')}  (sha256 of the listing above) -> ${dir}`);
+} else if (target === 'file') {
+  const out = arg('--out', new URL('dist/policy-compiler.html', import.meta.url).pathname);
+  const imports = Object.fromEntries(MODULES.map(m => [`curbi:${m[0]}`, 'data:text/javascript;base64,' + Buffer.from(moduleSource(m, to => `curbi:${to.slice(2)}`), 'utf8').toString('base64')]));
+  const inline = t => `<script>\n${t.replace(/<\/script/gi, '<\\/script')}\n</script>`;
+  const html = page("default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'",
+    [inline(schemaJs), inline(read('checker/receipts.js')), inline(read('checker/check-api.js')), `<script type="importmap">${JSON.stringify({ imports })}</script>`,
+      `<script type="module">import 'curbi:ui.mjs';</script>`].join('\n'));
+  mkdirSync(dirname(out), { recursive: true }); writeFileSync(out, html);
+  console.log(`${sha(html)}  ${out} (${html.length} bytes)`);
+} else throw new Error('--target must be site or file');
