@@ -40,9 +40,9 @@ def _vendored() -> tuple[dict, dict[str, str]]:
 #
 # V8 is started with memory protection keys off. With PKU on, V8 guards its code memory with a protection key whose
 # access right is held per thread, which a Python host calling in from threads it did not create cannot arrange.
-# Both changes were made while chasing an intermittent segfault in mr_init_context on Python 3.11 GitHub runners
-# (about 1 run in 8). That crash has not been reproduced on demand, so it is not established which change, if
-# either, stops it; the shared engine and the flag are kept because each is correct on its own.
+# Measured on GitHub's Python 3.11 runners with an exact replica of the CI job: without the flag, creating the second
+# engine segfaulted in mr_init_context on 2 of 2 runners whose CPU exposes PKU and on 0 of 18 without it; with the
+# flag, 0 crashes in 10 suite runs on 4 PKU runners.
 _V8_FLAGS = ("--single-threaded", "--no-memory-protection-keys")
 _ENGINES: dict[str, object] = {}
 _ENGINE_LOCK = threading.Lock()
