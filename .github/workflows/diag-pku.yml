@@ -45,8 +45,9 @@ jobs:
           suite() { python -m pytest "$GITHUB_WORKSPACE/packages/curbi-langchain/tests" "$GITHUB_WORKSPACE/packages/llamaindex/tests" "$GITHUB_WORKSPACE/packages/decisions-py/tests" "$GITHUB_WORKSPACE/packages/curbi-openai-agents/tests" -q > out 2>&1; echo $?; }
           res=""
           for c in 69e9c8e dbb882e bd2c80b; do
-            python -m pip install -q --force-reinstall --no-deps "$RUNNER_TEMP"/w-$c/*/*.whl
-            f=0; for i in 1 2; do e=$(suite); [ "$e" != 0 ] && { f=$((f+1)); grep -m1 -A3 "Current thread" out; tail -1 out; }; done; res="$res $c=$f/2"
+            python -m pip install -q "$RUNNER_TEMP"/w-$c/*/*.whl && python -m pip install -q --force-reinstall --no-deps "$RUNNER_TEMP"/w-$c/*/*.whl && python -m pip check >/dev/null || echo "INSTALL FAILED $c"
+            python -c "import curbi_langchain,curbi_openai_agents,py_mini_racer;print('installed',curbi_langchain.__version__)"
+            f=0; for i in 1 2; do e=$(suite); [ "$e" != 0 ] && { f=$((f+1)); echo "exit $e"; grep -m1 -A3 "Current thread" out; tail -3 out; }; done; res="$res $c=$f/2"
           done
           d=0; g=0; for i in 1 2 3; do python repro.py default >/dev/null 2>&1 || d=$((d+1)); python repro.py flag >/dev/null 2>&1 || g=$((g+1)); done
           line="PROBE shard=${{ matrix.shard }} pku=$pku cpu=\"$cpu\" suite_failures:$res hot_repro_default=$d/3 hot_repro_flag=$g/3"
