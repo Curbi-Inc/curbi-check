@@ -34,12 +34,16 @@ def _vendored() -> tuple[dict, dict[str, str]]:
     return pin, srcs
 
 
-# One V8 engine per process, shared by every LocalChecker (keyed by the verified sources' digest). It is created once,
-# under a lock, on a dedicated thread, and never freed. Creating a fresh MiniRacer per checker let a native context be
-# created inside an agent's tool worker thread while an earlier one was being freed by the garbage collector on
-# another thread, and could bind a context to a caller's event loop; CI on GitHub runners segfaulted inside
-# mr_init_context. With one long-lived engine neither can happen. V8 isolates are single-threaded, so every
-# evaluation goes through one process-wide lock.
+# One V8 engine per process, shared by every LocalChecker (keyed by the verified sources' digest), created once under
+# a lock on a dedicated thread (so it never binds to a caller's event loop) and never freed. V8 isolates are
+# single-threaded, so every evaluation goes through one process-wide lock.
+#
+# V8 is started with memory protection keys off. On CPUs with PKU, V8 write-protects its code memory with a protection
+# key whose access right is held per thread (the PKRU register): only the thread that initialized V8 and threads it
+# creates afterwards may touch that memory. Python hosts call in from threads created elsewhere (agent tool workers,
+# the main thread, another package's engine), and creating a context on such a thread segfaults in mr_init_context.
+# That is the crash GitHub's runners showed on some machines and never on hosts without PKU.
+_V8_FLAGS = ("--single-threaded", "--no-memory-protection-keys")
 _ENGINES: dict[str, object] = {}
 _ENGINE_LOCK = threading.Lock()
 _EVAL_LOCK = threading.Lock()
@@ -51,9 +55,12 @@ def _engine(srcs: dict[str, str]):
         if key in _ENGINES:
             return _ENGINES[key]
         try:
-            from py_mini_racer import MiniRacer
+            from py_mini_racer import MiniRacer, init_mini_racer
         except ImportError as e:
             raise CurbiCheckError("LocalChecker needs the 'mini-racer' package") from e
+        # The first caller in the process sets the flags; a later call (this package or the other Curbi package,
+        # which passes the same flags) is a no-op.
+        init_mini_racer(flags=_V8_FLAGS, ignore_duplicate_init=True)
         made: dict = {}
 
         def build():  # a thread with no running event loop, so the engine owns its own loop thread
