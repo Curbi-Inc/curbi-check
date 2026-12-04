@@ -396,10 +396,8 @@ def test_local_checkers_share_one_engine_and_are_safe_across_threads():
     assert results.count("action:unrecorded") == 80 and results.count(True) == 80
 
 
-# On CPUs with memory protection keys, V8 (as started by default) faults when a context is created on a thread that
-# neither initialized V8 nor was created by the thread that did. GitHub runners segfaulted in mr_init_context that way.
-# In a fresh process: V8 starts on a worker thread, then contexts are made on a thread created by the main thread and
-# on the main thread itself. Without the flag this exits with SIGSEGV on PKU hardware.
+# In a fresh process: V8 starts on a worker thread (with memory protection keys off), then contexts are made on a
+# thread created by the main thread and on the main thread itself, and the checker still runs.
 def test_v8_starts_without_memory_protection_keys_and_contexts_work_from_any_thread():
     import subprocess
     import sys
