@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Curbi, Inc.
 // The policy compiler page. Everything runs in the browser: the compiler, validate_policy and the checker. All user
 // text is rendered with textContent; nothing is sent anywhere.
-import { NEXT_STEPS, COMPILER, COMPILER_VERSION } from './compiler.mjs';
+import { NEXT_STEPS, COMPILER, COMPILER_VERSION, workspaceLink, WORKSPACE_URL } from './compiler.mjs';
 import { compileAndValidate } from './validate.mjs';
 
 const $ = id => document.getElementById(id);
@@ -32,6 +32,7 @@ async function run() {
   const ex = $('examples'); ex.replaceChildren(...(v?.examples ?? []).map(e => el('li', { textContent: `${e.ok ? '✓' : '✗'} "${e.reply}"${e.record ? ' (with the operation DONE in the record)' : ''}: expected ${e.expect === 'pass' ? 'no findings' : e.rule}, got ${e.got.length ? e.got.join(', ') : 'no findings'}` })));
   $('policy-block').hidden = !r.policy; $('next-block').hidden = !r.policy;
   $('policy').textContent = r.policy ? JSON.stringify(r.policy, null, 2) : '';
+  $('workspace-link').href = r.policy ? workspaceLink(r.policy) : WORKSPACE_URL;
 }
 function download() {
   const a = el('a', { href: URL.createObjectURL(new Blob([$('policy').textContent + '\n'], { type: 'application/json' })), download: 'policy.json' });

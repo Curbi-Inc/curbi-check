@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
-import { compile, NEXT_STEPS, splitStatements } from '../compiler.mjs';
+import { compile, NEXT_STEPS, splitStatements, workspaceLink } from '../compiler.mjs';
 import { compileAndValidate, validatePolicy, schemaErrors } from '../validate.mjs';
 const { runCheck } = createRequire(import.meta.url)('../../../checker/check-api.js');
 const schema = JSON.parse(readFileSync(new URL('../../../schemas/policy.v1.schema.json', import.meta.url), 'utf8'));
@@ -206,4 +206,17 @@ test('a phrase is listed under one rule only, even when two sentences produce it
   assert.equal(r.status, 'compiled', JSON.stringify(r.flags));
   const all = r.policy.forbid.flatMap(f => f.phrases.map(p => p.toLowerCase()));
   assert.equal(new Set(all).size, all.length); assert.ok(all.includes('guaranteed') && all.includes('risk-free'));
+});
+
+test('the workspace link carries the compiled policy in the fragment, byte for byte', () => {
+  const policy = compile('Our Pro plan costs $49 a month. Never say "guaranteed results". Café Crème costs $5.').policy;
+  const link = workspaceLink(policy);
+  assert.match(link, /^https:\/\/curbi\.io\/account\/#signup&policy=[A-Za-z0-9_-]+$/);
+  const b64 = link.split('policy=')[1].replace(/-/g, '+').replace(/_/g, '/');
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64), c => c.charCodeAt(0)))), policy);
+});
+
+test('a leading determiner is not part of the item name', () => {
+  for (const [text, item] of [['Our Pro plan costs $49 a month.', 'Pro'], ['Your Basic tier is $10.', 'Basic'], ['My Starter kit costs $5.', 'Starter kit'], ['Their Team plan is $99.', 'Team']])
+    assert.deepEqual(compile(text).policy.prices, [{ item, amount: Number(text.match(/\$(\d+)/)[1]) }], text);
 });

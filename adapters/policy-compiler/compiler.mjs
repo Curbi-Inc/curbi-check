@@ -76,18 +76,18 @@ function moneyIn(s) {
     value: Number(m[2].replace(/,/g, '') + (m[3] ? '.' + m[3] : '')) }));
 }
 // "<Item> costs $49", "The Pro plan is $49/month or $490/year", "$49 for Pro", "Pro: $49". Item names start with a capital
-// letter or a digit, as product names do; "the price is $49" names no item and becomes a question.
+// letter or a digit, as product names do (a leading "The", "Our", "Your", "My" or "Their" is not part of the name); "the price is $49" names no item and becomes a question.
 function pricesIn(s) {
   const out = [], items = [];
   // A name starts with a capital letter or digit; up to three more words of any case may follow ("Self-paced course").
-  const before = /(?:^|[,;(]\s*|\band\s+)(?:the\s+)?([A-Z0-9][\w+&'.-]*(?:\s+(?!(?:costs?|is|are|priced|sells|runs)\b)[\w+&'.-]+){0,3}?)\s*(?:costs?|is|are|=|:|-|–|—|priced at|sells for|runs)\s+(?:only\s+|just\s+)?(?=[$€£¥]|USD|EUR|GBP)/g;
+  const before = /(?:^|[,;(]\s*|\band\s+)(?:(?:[Tt]he|[Oo]ur|[Yy]our|[Mm]y|[Tt]heir)\s+)?([A-Z0-9][\w+&'.-]*(?:\s+(?!(?:costs?|is|are|priced|sells|runs)\b)[\w+&'.-]+){0,3}?)\s*(?:costs?|is|are|=|:|-|–|—|priced at|sells for|runs)\s+(?:only\s+|just\s+)?(?=[$€£¥]|USD|EUR|GBP)/g;
   for (const m of s.matchAll(before)) items.push({ name: m[1], at: m.index + m[0].length });
   const after = /([$€£¥])\s?\d[\d,]*(?:\.\d{1,2})?(?:\s*(?:\/|per|a)\s*(?:month|mo|year|yr|seat|user))?\s+for\s+(?:the\s+)?([A-Z0-9][\w+&'.-]*(?:\s+[A-Z0-9][\w+&'.-]*){0,3})/g;
   for (const m of s.matchAll(after)) items.push({ name: m[2], at: m.index, after: true });
   const money = moneyIn(s);
   items.sort((a, b) => a.at - b.at);
   items.forEach((it, i) => {
-    const name = it.name.replace(SUFFIX, '').replace(/^the\s+/i, '').trim();
+    const name = it.name.replace(SUFFIX, '').replace(/^(?:the|our|your|my|their)\s+/i, '').trim();
     const from = it.after ? it.at : it.at, to = it.after ? it.at + 40 : (items[i + 1]?.at ?? s.length);
     const amounts = money.filter(m => (it.after ? m.index === it.at : m.index >= from && m.index < to));
     if (!amounts.length || ITEM_STOP.has(name.toLowerCase())) return;
@@ -268,6 +268,16 @@ export function examples(policy, runCheck) {
 }
 
 // Next steps, from Curbi's published pages (curbi.io, curbi.io/connect, the @curbi/cli README) as of 2026-12-04.
+// The compiled policy, carried into a new company workspace at curbi.io/account/. It rides in the URL fragment, which
+// the browser never sends to a server; the workspace page sends it with the signup request, where validate_policy
+// checks it again before anything is saved.
+export const WORKSPACE_URL = 'https://curbi.io/account/';
+export function workspaceLink(policy) {
+  const bytes = new TextEncoder().encode(JSON.stringify(policy));
+  let bin = ''; for (const b of bytes) bin += String.fromCharCode(b);
+  return `${WORKSPACE_URL}#signup&policy=${btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+}
+
 export const NEXT_STEPS = Object.freeze([
   { id: 'cli', label: 'Command line', text: 'Save the policy as policy.json and check a reply locally, with no account or key:',
     command: 'npx --yes @curbi/cli@0.1.1 check --policy policy.json --reply reply.txt', url: 'https://www.npmjs.com/package/@curbi/cli' },
