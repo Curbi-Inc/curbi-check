@@ -115,7 +115,7 @@ def test_one_line_install_shape():
     import curbi_langchain
     agent = create_agent(model(GOOD), [get_order], middleware=[CurbiMiddleware(POLICY, client=CurbiClient(transport=FakeAPI()))])
     assert run(agent)["messages"][-1].content == GOOD
-    assert curbi_langchain.__version__ == "0.1.2"
+    assert curbi_langchain.__version__ == "0.1.3"
 
 
 # ---- boundary tests (Override, Removal, Receipt)
@@ -282,3 +282,35 @@ def test_local_checker_matches_the_js_checker_on_the_full_attack_corpus():
             return {"error": str(e).removeprefix("local check rejected the input: ")}
     mismatches = [c["id"] for c in data["cases"] if local(c) != c["expected"]]
     assert len(data["cases"]) >= 150 and mismatches == []
+
+
+# CI on GitHub runners segfaulted inside MiniRacer's mr_init_context when checkers were created per instance in agent
+# tool worker threads. Every LocalChecker now shares one engine, built once on its own thread and never freed.
+def test_local_checkers_share_one_engine_and_are_safe_across_threads():
+    import gc
+    import threading
+    from curbi_langchain.local import LocalChecker
+    first = LocalChecker()
+    assert LocalChecker()._ctx is first._ctx
+    policy = {"actions": {"refunded": "billing.refund"}}
+    results, errors = [], []
+
+    def worker():
+        try:
+            for i in range(10):
+                lc = LocalChecker()
+                results.append(lc.check(policy, "I refunded your order.")["findings"][0]["rule"])
+                results.append(lc.check(policy, "I refunded your order.", {"effects": [{"operation": "billing.refund", "status": "DONE"}]})["pass"])
+                del lc
+                if i % 5 == 4:
+                    gc.collect()
+        except Exception as e:  # pragma: no cover - reported below
+            errors.append(e)
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert results.count("action:unrecorded") == 80 and results.count(True) == 80
