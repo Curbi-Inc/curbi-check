@@ -38,11 +38,11 @@ def _vendored() -> tuple[dict, dict[str, str]]:
 # a lock on a dedicated thread (so it never binds to a caller's event loop) and never freed. V8 isolates are
 # single-threaded, so every evaluation goes through one process-wide lock.
 #
-# V8 is started with memory protection keys off. On CPUs with PKU, V8 write-protects its code memory with a protection
-# key whose access right is held per thread (the PKRU register): only the thread that initialized V8 and threads it
-# creates afterwards may touch that memory. Python hosts call in from threads created elsewhere (agent tool workers,
-# the main thread, another package's engine), and creating a context on such a thread segfaults in mr_init_context.
-# That is the crash GitHub's runners showed on some machines and never on hosts without PKU.
+# V8 is started with memory protection keys off. With PKU on, V8 guards its code memory with a protection key whose
+# access right is held per thread, which a Python host calling in from threads it did not create cannot arrange.
+# Both changes were made while chasing an intermittent segfault in mr_init_context on Python 3.11 GitHub runners
+# (about 1 run in 8). That crash has not been reproduced on demand, so it is not established which change, if
+# either, stops it; the shared engine and the flag are kept because each is correct on its own.
 _V8_FLAGS = ("--single-threaded", "--no-memory-protection-keys")
 _ENGINES: dict[str, object] = {}
 _ENGINE_LOCK = threading.Lock()
