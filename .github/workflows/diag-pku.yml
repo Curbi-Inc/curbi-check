@@ -1,26 +1,31 @@
-# TEMPORARY diagnostic (branch caio/diag-minirace only). Per runner: does the CPU expose PKU; does a V8 context made on
-# a thread V8's initializing thread did not create segfault with mini-racer's default flags; does it with
-# --no-memory-protection-keys; and the packages.yml Python suite on the fix commit bd2c80b.
+# TEMPORARY diagnostic (branch caio/diag-minirace only). Per runner machine: CPU and PKU; the packages.yml Python suite
+# exactly as CI runs it, on the released code (69e9c8e), the shared-engine commit (dbb882e) and the flag fix (bd2c80b);
+# and a repro where one V8 isolate runs hot (optimized) code before a second isolate is created on another thread,
+# with mini-racer's default flags and with --no-memory-protection-keys.
 name: diag-pku
 on: push
 permissions: {contents: read}
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: {python: ['3.11', '3.12'], shard: [1, 2, 3, 4, 5, 6, 7, 8]}
+      matrix: {python: ['3.11'], shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]}
     steps:
       - uses: actions/checkout@v4
         with: {fetch-depth: 0, persist-credentials: false}
-      - run: git checkout -q bd2c80b5ca94ba9c55a8480ae97ba97594b1b739
       - uses: actions/setup-python@v5
         with: {python-version: '${{ matrix.python }}'}
-      - run: python -m pip install -r packages/llamaindex/requirements-test.txt
-      - run: |
-          for p in curbi-langchain llamaindex decisions-py curbi-openai-agents; do python -m build packages/$p --outdir release-dist/$p; done
-          python -m pip install release-dist/*/*.whl && python -m pip check
+      - run: python -m pip install -r packages/llamaindex/requirements-test.txt twine==7.0.0
+      - name: Build wheels for three commits
+        shell: bash
+        run: |
+          for c in 69e9c8e dbb882e bd2c80b; do
+            rm -rf /tmp/src && git worktree add -f /tmp/src $c -q
+            for p in curbi-langchain llamaindex decisions-py curbi-openai-agents; do python -m build /tmp/src/packages/$p --outdir "$RUNNER_TEMP/w-$c/$p" >/dev/null; done
+            git worktree remove --force /tmp/src
+          done
       - name: Probe
         shell: bash
         run: |
@@ -30,12 +35,19 @@ jobs:
           import sys, threading
           from py_mini_racer import MiniRacer, init_mini_racer
           if sys.argv[1] == "flag": init_mini_racer(flags=("--single-threaded", "--no-memory-protection-keys"))
-          box = {}
-          t = threading.Thread(target=lambda: box.setdefault("a", MiniRacer().eval("1+1"))); t.start(); t.join()
-          t = threading.Thread(target=lambda: box.setdefault("b", MiniRacer().eval("1+1"))); t.start(); t.join()
-          print("ok", box)
+          HOT = "function f(n){var s=0;for(var i=0;i<n;i++){s+=(i*7)%13;s=s^(i<<1);}return s}var a=[];for(var j=0;j<300;j++){a.push(f(20000));JSON.stringify({k:a.slice(-5)}).replace(/[0-9]+/g,'x')}a.length"
+          keep = []
+          def make(): r = MiniRacer(); r.eval(HOT); keep.append(r)
+          for _ in range(4):
+              t = threading.Thread(target=make); t.start(); t.join()
+          print("ok", len(keep))
           PY
-          d=0; f=0; for i in 1 2 3; do python repro.py default >/dev/null 2>&1; c=$?; [ $c -ne 0 ] && d=$((d+1)); python repro.py flag >/dev/null 2>&1; c=$?; [ $c -ne 0 ] && f=$((f+1)); done
-          s=0; for i in 1 2 3; do python -m pytest "$GITHUB_WORKSPACE/packages/curbi-langchain/tests" "$GITHUB_WORKSPACE/packages/llamaindex/tests" "$GITHUB_WORKSPACE/packages/decisions-py/tests" "$GITHUB_WORKSPACE/packages/curbi-openai-agents/tests" -q -p no:cacheprovider > out.$i 2>&1; c=$?; echo "suite $i exit $c $(tail -1 out.$i)"; [ $c -ne 0 ] && s=$((s+1)); done
-          line="PROBE python=${{ matrix.python }} shard=${{ matrix.shard }} pku=$pku cpu=\"$cpu\" default_flag_crashes=$d/3 no_pkey_flag_crashes=$f/3 fix_suite_failures=$s/3"
+          suite() { python -m pytest "$GITHUB_WORKSPACE/packages/curbi-langchain/tests" "$GITHUB_WORKSPACE/packages/llamaindex/tests" "$GITHUB_WORKSPACE/packages/decisions-py/tests" "$GITHUB_WORKSPACE/packages/curbi-openai-agents/tests" -q > out 2>&1; echo $?; }
+          res=""
+          for c in 69e9c8e dbb882e bd2c80b; do
+            python -m pip install -q --force-reinstall --no-deps "$RUNNER_TEMP"/w-$c/*/*.whl
+            f=0; for i in 1 2; do e=$(suite); [ "$e" != 0 ] && { f=$((f+1)); grep -m1 -A3 "Current thread" out; tail -1 out; }; done; res="$res $c=$f/2"
+          done
+          d=0; g=0; for i in 1 2 3; do python repro.py default >/dev/null 2>&1 || d=$((d+1)); python repro.py flag >/dev/null 2>&1 || g=$((g+1)); done
+          line="PROBE shard=${{ matrix.shard }} pku=$pku cpu=\"$cpu\" suite_failures:$res hot_repro_default=$d/3 hot_repro_flag=$g/3"
           echo "$line"; echo "$line" >> "$GITHUB_STEP_SUMMARY"
