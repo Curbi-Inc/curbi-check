@@ -284,8 +284,7 @@ def test_local_checker_matches_the_js_checker_on_the_full_attack_corpus():
     assert len(data["cases"]) >= 150 and mismatches == []
 
 
-# CI on GitHub runners segfaulted inside MiniRacer's mr_init_context when checkers were created per instance in agent
-# tool worker threads. Every LocalChecker now shares one engine, built once on its own thread and never freed.
+# Every LocalChecker shares one engine, built once on its own thread and never freed.
 def test_local_checkers_share_one_engine_and_are_safe_across_threads():
     import gc
     import threading
@@ -314,3 +313,34 @@ def test_local_checkers_share_one_engine_and_are_safe_across_threads():
         t.join()
     assert errors == []
     assert results.count("action:unrecorded") == 80 and results.count(True) == 80
+
+
+# On CPUs with memory protection keys, V8 (as started by default) faults when a context is created on a thread that
+# neither initialized V8 nor was created by the thread that did. GitHub runners segfaulted in mr_init_context that way.
+# In a fresh process: V8 starts on a worker thread, then contexts are made on a thread created by the main thread and
+# on the main thread itself. Without the flag this exits with SIGSEGV on PKU hardware.
+def test_v8_starts_without_memory_protection_keys_and_contexts_work_from_any_thread():
+    import subprocess
+    import sys
+    import textwrap
+    script = textwrap.dedent("""
+        import json, threading
+        import py_mini_racer._dll as dll
+        seen, orig = [], dll._open_dll
+        def spy(flags):
+            seen.append(list(flags))
+            return orig(flags)
+        dll._open_dll = spy
+        from py_mini_racer import MiniRacer
+        from curbi_langchain.local import LocalChecker
+        box = {}
+        t = threading.Thread(target=lambda: box.setdefault("lc", LocalChecker())); t.start(); t.join()
+        t = threading.Thread(target=lambda: box.setdefault("other", MiniRacer().eval("6*7"))); t.start(); t.join()
+        box["main"] = MiniRacer().eval("6*7")
+        rule = box["lc"].check({"actions": {"refunded": "billing.refund"}}, "I refunded your order.")["findings"][0]["rule"]
+        print(json.dumps({"flags": seen, "other": box["other"], "main": box["main"], "rule": rule}))
+    """)
+    p = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=120)
+    assert p.returncode == 0, (p.returncode, p.stderr[-2000:])
+    assert json.loads(p.stdout.strip().splitlines()[-1]) == {
+        "flags": [["--single-threaded", "--no-memory-protection-keys"]], "other": 42, "main": 42, "rule": "action:unrecorded"}
