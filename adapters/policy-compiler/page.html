@@ -12,7 +12,10 @@
   @media (prefers-color-scheme: dark) { body { background: #14161a; } }
 </style>
 <style id="pc-style">
-  /* Every rule is scoped to #pc, so the compiler can sit inside another page without restyling it. */
+  /* Every rule is scoped to #pc, so the compiler can sit inside another page without restyling it. The c27-button
+     classes on three links are curbi.io's own button style when embedded there; on their own they do nothing. The live
+     bar stays opaque over the page through its ::before layer, which a host's "every element transparent" rule does
+     not reach. */
   #pc { --bg: #ffffff; --fg: #1b1d21; --muted: #5d636e; --line: #d9dce1; --panel: #f6f7f9; --accent: #1f5fbf; --accent-fg: #ffffff; --ok: #1e7a46; --warn: #9a5b00; --bad: #b3261e; --drop: #e8f0fc; }
   @media (prefers-color-scheme: dark) { #pc { --bg: #14161a; --fg: #e8eaee; --muted: #a3a9b4; --line: #2f333b; --panel: #1c1f24; --accent: #7aa7ff; --accent-fg: #0d1626; --ok: #5fc58b; --warn: #e3a64a; --bad: #ff8a80; --drop: #1b2740; } }
   #pc, #pc * { box-sizing: border-box; }
@@ -54,7 +57,8 @@
   #pc ul { padding-left: 20px; } #pc li { margin: 6px 0; } #pc li.note { color: var(--muted); } #pc .q { font-style: italic; }
   #pc a { color: var(--accent); word-break: break-word; } #pc .pc-foot { margin-top: 36px; font-size: .85rem; color: var(--muted); }
   #pc details > summary { cursor: pointer; color: var(--muted); margin: 6px 0; }
-  #pc #live { position: sticky; bottom: 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 14px; margin: 18px -14px 0; background: var(--bg); border-top: 1px solid var(--line); box-shadow: 0 -4px 12px rgba(0,0,0,.06); font-size: .92rem; }
+  #pc #live { position: sticky; bottom: 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 14px; margin: 18px -14px 0; background: var(--bg); isolation: isolate; border-top: 1px solid var(--line); box-shadow: 0 -4px 12px rgba(0,0,0,.06); font-size: .92rem; }
+  #pc #live::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--c55-paper, var(--bg)); }
   #pc #live-text { flex: 1 1 260px; } #pc #live[data-status=compiled] #live-text::before, #pc #live[data-status=compiled_with_flags] #live-text::before { content: "\2713  "; color: var(--ok); }
   #pc #live a.primary { padding: 6px 12px; font-size: .9rem; }
   @media (max-width: 640px) { #pc .grid, #pc .grid.two { grid-template-columns: 1fr 1fr; } }
@@ -81,7 +85,7 @@
     <div id="drop">
       <strong>Drop a policy file here</strong>
       <span>PDF, .txt, .md or .json, up to 10 MB. The file is read in this page and never uploaded anywhere.</span><br>
-      <input type="file" id="file-input" accept="<!--ACCEPT-->"><label for="file-input" class="button">Choose a file</label>
+      <input type="file" id="file-input" accept="<!--ACCEPT-->"><label for="file-input" class="button c27-button primary">Choose a file</label>
     </div>
     <div class="row small"><span>No file at hand?</span><select id="sample" aria-label="Try a sample document"><option value="">Try a sample document…</option><!--SAMPLES--></select></div><!--SAMPLES-DATA-->
     <div id="file-info" class="card" hidden>
@@ -128,7 +132,7 @@
   <section id="results" aria-live="polite">
     <div id="status" role="status"></div>
     <div id="cta" hidden>
-      <a class="primary" id="workspace-link" href="https://curbi.io/account/">Create a company workspace with this policy</a>
+      <a class="primary c27-button" id="workspace-link" href="https://curbi.io/account/">Create a company workspace with this policy</a>
       <p class="small">The policy you just made is saved in the new workspace. Invite your team, get API keys and see usage. Checks cost $1.00 per 1,000 checked replies.</p>
     </div>
     <section id="policy-block" hidden>
@@ -144,7 +148,7 @@
     <section id="context-block" hidden><h2>Lines with no checkable rule</h2><p class="small">These lines did not match a price, an exact phrase, a forbidden-claim topic or an action that needs a record, so they add nothing to the policy. Most are dates, owners and descriptions; if one was meant as a rule, rephrase it in the description box or add it step by step.</p><ul id="context"></ul></section>
     <section id="next-block" hidden><h2>Use the policy</h2><ul id="next"></ul></section>
   </section>
-  <div id="live" hidden><span id="live-text"></span><a href="#results" id="live-see">See the policy</a><a class="primary" id="live-workspace" href="https://curbi.io/account/">Create a workspace with it</a></div>
+  <div id="live" hidden><span id="live-text"></span><a href="#results" id="live-see">See the policy</a><a class="primary c27-button" id="live-workspace" href="https://curbi.io/account/">Create a workspace with it</a></div>
   <p class="pc-foot">
     <span id="version"></span>. Deterministic: fixed templates and patterns, no model; the same input gives the same policy every time. A valid policy is not a complete one; review it before use.
     Curbi checks replies against the rules you set and reports findings. What happens next is your decision.
