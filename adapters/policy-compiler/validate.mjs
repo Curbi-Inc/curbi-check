@@ -62,7 +62,11 @@ function resolve(root, ref) {
 
 // Compile, then validate. A result with errors never carries a policy.
 export async function compileAndValidate(input, { runCheck, schema, answers, name } = {}) {
-  const r = compile(input, { answers, name });
+  return checkCompiled(compile(input, { answers, name }), { runCheck, schema });
+}
+
+// The three checks on any compiler result, however its input arrived (described, dropped, uploaded or built).
+export async function checkCompiled(r, { runCheck, schema } = {}) {
   if (!r.policy) return { ...r, validation: null };
   const schemaProblems = schemaErrors(r.policy, schema);
   let lint;

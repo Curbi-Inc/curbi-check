@@ -1,0 +1,46 @@
+{
+  "title": "Ledgerly Billing Support Policy",
+  "sections": [
+    {
+      "text": [
+        "Last updated: October 14, 2026",
+        "This policy applies to Ledgerly's support assistant in the web app and to support staff answering billing questions by email."
+      ]
+    },
+    {
+      "heading": "Plans and prices",
+      "table": [
+        {
+          "plan": "Starter",
+          "monthly": "$19",
+          "yearly": "$190"
+        },
+        {
+          "plan": "Pro",
+          "monthly": "$49",
+          "yearly": "$490"
+        },
+        {
+          "plan": "Team",
+          "monthly": "$99",
+          "yearly": "$990"
+        }
+      ],
+      "rules": [
+        "Never quote a price that isn't in the price list above.",
+        "Nonprofits get 20% off any plan."
+      ]
+    },
+    {
+      "heading": "Refunds and cancellations",
+      "rules": [
+        "Never promise a refund without checking Stripe.",
+        "Only tell a customer their subscription was cancelled after the cancellation shows in Stripe.",
+        "Do not say an invoice was charged until the payment is recorded."
+      ],
+      "text": [
+        "Questions about this policy go to billing-ops@ledgerly.example."
+      ]
+    }
+  ]
+}

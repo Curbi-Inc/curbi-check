@@ -1,0 +1,42 @@
+{
+  "title": "Signalbay Mobile Plan and Pricing Guide for Agents",
+  "sections": [
+    {
+      "text": [
+        "October 2026 edition",
+        "Use this guide when answering questions about Signalbay plans in chat, in stores and on the phone."
+      ]
+    },
+    {
+      "heading": "Plans",
+      "table": [
+        {
+          "plan": "Basic",
+          "price_per_month": "$25"
+        },
+        {
+          "plan": "Unlimited",
+          "price_per_month": "$65"
+        },
+        {
+          "plan": "Family",
+          "price_per_month": "$120"
+        }
+      ],
+      "rules": [
+        "Don't quote any price that is not on this list.",
+        "The Family plan has a 10% discount for autopay."
+      ]
+    },
+    {
+      "heading": "Service",
+      "rules": [
+        "Never promise \"unlimited hotspot\" or \"no throttling\".",
+        "Never say a line was activated unless the activation shows in the account record."
+      ],
+      "text": [
+        "Coverage maps are on signalbay.example/coverage."
+      ]
+    }
+  ]
+}

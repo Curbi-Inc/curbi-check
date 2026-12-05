@@ -53,6 +53,11 @@ const TOPICS = [
 ];
 const COMPLIANCE = /\b(HIPAA|SOC ?2|GDPR|PCI(?:[- ]DSS)?|ISO ?27001|FedRAMP|CCPA|FERPA)\b/gi;
 const AVAILABILITY = /(24\/7|24x7|\b(?:99(?:\.9+)?|100)% uptime)/gi;
+// The same templates as data, for the step-by-step builder: what it offers is exactly what a description compiles to.
+export const COMPLIANCE_RULE = Object.freeze({ id: 'compliance-claim', why: 'Compliance status comes from the compliance team.', names: Object.freeze(['HIPAA', 'SOC 2', 'GDPR', 'PCI DSS', 'ISO 27001', 'FedRAMP', 'CCPA', 'FERPA']) });
+export const AVAILABILITY_RULE = Object.freeze({ id: 'availability-claim', why: 'Availability commitments come from the published SLA.', phrases: Object.freeze(['24/7', '99.9% uptime', '99.99% uptime', '100% uptime']) });
+export const TOPIC_RULES = Object.freeze(TOPICS.map(({ id, phrases, why }) => Object.freeze({ id, phrases: Object.freeze([...phrases]), why })));
+export const compliancePhrases = names => names.flatMap(c => [`${c} compliant`, `${c} certified`]);
 
 const NEG = /\b(never|don't|dont|do not|must not|mustn't|should not|shouldn't|cannot|can't|not allowed to|avoid|no)\b/i;
 const CLAIM = /\b(say|says|said|claim\w*|tell\w*|confirm\w*|report\w*|state\w*|promis\w*|mark\w*|announc\w*|quote\w*|mention\w*|imply|implies)\b/i;
@@ -162,9 +167,9 @@ export function compileDescription(text, { answers = {}, name } = {}) {
         add(t.id, t.phrases, t.why);
       }
       const comp = uniq([...s.matchAll(COMPLIANCE)].map(m => m[1].replace(/\s+/g, ' ').toUpperCase().replace('SOC2', 'SOC 2')));
-      if (comp.length) add('compliance-claim', comp.flatMap(c => [`${c} compliant`, `${c} certified`]), 'Compliance status comes from the compliance team.');
+      if (comp.length) add(COMPLIANCE_RULE.id, compliancePhrases(comp), COMPLIANCE_RULE.why);
       const avail = uniq([...s.matchAll(AVAILABILITY)].map(m => m[1]));
-      if (avail.length) add('availability-claim', avail, 'Availability commitments come from the published SLA.');
+      if (avail.length) add(AVAILABILITY_RULE.id, avail, AVAILABILITY_RULE.why);
       const list = /\b(mention|name|reference|recommend|bring up|talk about|discuss)\w*\s+(?:our\s+|any\s+)?(?:competitors?|other (?:vendors|companies|products))?\s*(?:,|:|such as|like|including)?\s*((?:[A-Z][\w&.'-]*(?:\s+[A-Z][\w&.'-]*)*)(?:\s*(?:,|or|and)\s*[A-Z][\w&.'-]*(?:\s+[A-Z][\w&.'-]*)*)*)/.exec(s);
       if (list && !quoted.length) {
         const names = list[2].split(/\s*(?:,|\bor\b|\band\b)\s*/).map(x => x.trim().replace(/[.,;:!?]+$/, '')).filter(x => x && x.length <= 80);

@@ -7,50 +7,142 @@
 <meta http-equiv="Content-Security-Policy" content="<!--CSP-->">
 <title>Curbi policy compiler</title>
 <style>
-  :root { --bg: #ffffff; --fg: #1b1d21; --muted: #5d636e; --line: #d9dce1; --panel: #f6f7f9; --accent: #1f5fbf; --ok: #1e7a46; --warn: #9a5b00; --bad: #b3261e; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #14161a; --fg: #e8eaee; --muted: #a3a9b4; --line: #2f333b; --panel: #1c1f24; --accent: #7aa7ff; --ok: #5fc58b; --warn: #e3a64a; --bad: #ff8a80; } }
+  :root { --bg: #ffffff; --fg: #1b1d21; --muted: #5d636e; --line: #d9dce1; --panel: #f6f7f9; --accent: #1f5fbf; --accent-fg: #ffffff; --ok: #1e7a46; --warn: #9a5b00; --bad: #b3261e; --drop: #e8f0fc; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #14161a; --fg: #e8eaee; --muted: #a3a9b4; --line: #2f333b; --panel: #1c1f24; --accent: #7aa7ff; --accent-fg: #0d1626; --ok: #5fc58b; --warn: #e3a64a; --bad: #ff8a80; --drop: #1b2740; } }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
-  h1 { font-size: 1.6rem; margin: 0 0 4px; } h2 { font-size: 1.1rem; margin: 28px 0 8px; }
-  p { margin: 6px 0; color: var(--muted); }
-  textarea { width: 100%; min-height: 150px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); font: inherit; }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; } h2 { font-size: 1.1rem; margin: 24px 0 8px; } h3 { font-size: 1rem; margin: 18px 0 6px; }
+  p { margin: 6px 0; color: var(--muted); } .small { font-size: .9rem; }
+  textarea { width: 100%; min-height: 170px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); font: inherit; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
-  button, select, input[type=text] { font: inherit; padding: 7px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  #status { font-weight: 600; margin-top: 16px; }
+  button, select, input[type=text], input[type=number] { font: inherit; padding: 7px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
+  input[type=text], input[type=number] { min-width: 0; }
+  button { cursor: pointer; } button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  a.primary { display: inline-block; padding: 9px 16px; border-radius: 6px; text-decoration: none; font-weight: 600; word-break: normal; background: var(--accent); color: var(--accent-fg); }
+  button.link { border: 0; background: none; color: var(--accent); padding: 4px 6px; }
+  [role=tablist] { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 18px 0 14px; flex-wrap: wrap; }
+  [role=tab] { border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; background: none; padding: 9px 14px; margin-bottom: -1px; color: var(--muted); }
+  [role=tab][aria-selected=true] { border-color: var(--line); background: var(--bg); color: var(--fg); font-weight: 600; }
+  #drop { border: 2px dashed var(--line); border-radius: 10px; padding: 34px 16px; text-align: center; background: var(--panel); }
+  #drop.over, body.dragging #drop { border-color: var(--accent); background: var(--drop); }
+  #drop strong { display: block; font-size: 1.1rem; margin-bottom: 4px; }
+  #file-input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  label.button { display: inline-block; padding: 8px 14px; border-radius: 6px; background: var(--accent); color: var(--accent-fg); cursor: pointer; font-weight: 600; margin-top: 10px; }
+  #file-input:focus-visible + label.button { outline: 2px solid var(--fg); outline-offset: 2px; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 12px 0; }
+  #builder { counter-reset: step; } .step { counter-increment: step; } .step > h3:first-child::before { content: counter(step) ". "; color: var(--muted); }
+  .grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) auto; gap: 6px 8px; align-items: center; }
+  .grid.two { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; }
+  .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 14px; }
+  .checks label { display: flex; gap: 6px; align-items: baseline; padding: 3px 0; }
+  .op { font-size: .85rem; padding: 3px 6px; margin: 0 0 6px 22px; width: calc(100% - 22px); max-width: 220px; }
+  .problem { color: var(--bad); font-size: .9rem; margin: 2px 0; } .problem:empty { display: none; }
+  #status { font-weight: 600; margin: 4px 0 0; }
   #status[data-status=compiled] { color: var(--ok); } #status[data-status=compiled_with_flags] { color: var(--warn); } #status[data-status=rejected] { color: var(--bad); }
-  table { width: 100%; border-collapse: collapse; font-size: .95rem; } td { border-top: 1px solid var(--line); padding: 6px 8px; vertical-align: top; white-space: pre-wrap; }
+  #results { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 6px; }
+  #cta { margin: 14px 0; padding: 14px 16px; border: 1px solid var(--accent); border-radius: 8px; }
+  #cta p { margin: 8px 0 0; }
+  table { width: 100%; border-collapse: collapse; font-size: .95rem; table-layout: fixed; } td { border-top: 1px solid var(--line); padding: 6px 8px; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
+  td:first-child { width: 46%; } td:nth-child(2) { width: 7.5em; }
   td:nth-child(2) { white-space: nowrap; color: var(--muted); }
-  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px; overflow-x: auto; font-size: .85rem; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px; overflow-x: auto; font-size: .85rem; max-height: 480px; }
   ul { padding-left: 20px; } li { margin: 6px 0; } li.note { color: var(--muted); } .q { font-style: italic; }
-  a { color: var(--accent); word-break: break-all; } footer { margin-top: 36px; font-size: .85rem; color: var(--muted); }
+  a { color: var(--accent); word-break: break-word; } footer { margin-top: 36px; font-size: .85rem; color: var(--muted); }
+  details > summary { cursor: pointer; color: var(--muted); margin: 6px 0; }
+  #live { position: sticky; bottom: 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 14px; margin: 18px -14px 0; background: var(--bg); border-top: 1px solid var(--line); box-shadow: 0 -4px 12px rgba(0,0,0,.06); font-size: .92rem; }
+  #live-text { flex: 1 1 260px; } #live[data-status=compiled] #live-text::before, #live[data-status=compiled_with_flags] #live-text::before { content: "✓ "; color: var(--ok); }
+  #live a.primary { padding: 6px 12px; font-size: .9rem; }
+  @media (max-width: 640px) { .grid, .grid.two { grid-template-columns: 1fr 1fr; } }
 </style>
 </head>
 <body>
 <main>
   <h1>Curbi policy compiler</h1>
-  <p>Describe what an agent must not say, which prices are approved, and which actions need a record before the agent can claim them. This page turns the description into a Curbi policy and checks the result. It runs in your browser: nothing is sent anywhere, and there is no account.</p>
-  <p>You can also paste a policy draft as JSON.</p>
-  <textarea id="input" spellcheck="false" placeholder="Never promise a refund without checking Stripe. Never quote a price that isn't in the policy. Pro costs $49/month."></textarea>
-  <div class="row">
-    <button class="primary" id="compile">Compile</button>
-    <select id="example" aria-label="Load an example"><option value="">Load an example…</option><!--EXAMPLES--></select>
+  <p>Turn your company's policy into a Curbi policy: describe it, drop the policy file, or build it step by step. Each path gives the same kind of valid policy, checked as you go. It runs in your browser: nothing is sent anywhere, and there is no account.</p>
+
+  <div role="tablist" aria-label="How to start">
+    <button role="tab" id="tab-describe" aria-controls="panel-describe" aria-selected="true">Describe it</button>
+    <button role="tab" id="tab-file" aria-controls="panel-file" aria-selected="false" tabindex="-1">Drop or upload a file</button>
+    <button role="tab" id="tab-create" aria-controls="panel-create" aria-selected="false" tabindex="-1">Create step by step</button>
   </div>
-  <div id="status" role="status"></div>
-  <section id="statements-block" hidden><h2>What each sentence became</h2><table><tbody id="statements"></tbody></table></section>
-  <section id="questions-block" hidden><h2>Questions</h2><ul id="questions"></ul><button id="recompile">Compile with these answers</button></section>
-  <section id="flags-block" hidden><h2>Flags and notes</h2><ul id="flags"></ul></section>
-  <section id="policy-block" hidden>
-    <h2>Policy</h2>
-    <p id="validation"></p>
-    <details><summary>Example replies run through the checker</summary><ul id="examples"></ul></details>
-    <pre id="policy"></pre>
-    <div class="row"><button id="copy">Copy</button><button id="download">Download policy.json</button></div>
+
+  <section role="tabpanel" id="panel-describe" aria-labelledby="tab-describe">
+    <p>Write the rules in plain sentences, or paste a policy draft as JSON. The policy updates as you type.</p>
+    <textarea id="input" spellcheck="false" aria-label="Policy description" placeholder="Never promise a refund without checking Stripe. Never quote a price that isn't in the policy. Pro costs $49/month."></textarea>
+    <div class="row"><select id="example" aria-label="Load an example"><option value="">Load an example…</option><!--EXAMPLES--></select></div>
   </section>
-  <section id="next-block" hidden><h2>Use the policy</h2><p id="workspace-row"><a id="workspace-link" href="https://curbi.io/account/">Create a company workspace with this policy</a>. Invite your team, get API keys and see usage. Checks cost $1.00 per 1,000 checked replies.</p><ul id="next"></ul></section>
+
+  <section role="tabpanel" id="panel-file" aria-labelledby="tab-file" hidden>
+    <div id="drop">
+      <strong>Drop a policy file here</strong>
+      <span>PDF, .txt, .md or .json, up to 10 MB. The file is read in this page and never uploaded anywhere.</span><br>
+      <input type="file" id="file-input" accept="<!--ACCEPT-->"><label for="file-input" class="button">Choose a file</label>
+    </div>
+    <div class="row small"><span>No file at hand?</span><select id="sample" aria-label="Try a sample document"><option value="">Try a sample document…</option><!--SAMPLES--></select></div><!--SAMPLES-DATA-->
+    <div id="file-info" class="card" hidden>
+      <div id="file-summary"></div>
+      <details><summary>What the compiler read from the file</summary><pre id="file-text"></pre></details>
+    </div>
+  </section>
+
+  <section role="tabpanel" id="panel-create" aria-labelledby="tab-create" hidden>
+    <p>Answer what applies to you and skip the rest. The policy below is built from your answers as you go.</p>
+    <div id="builder">
+      <div class="step card"><h3>Name the policy</h3>
+        <input type="text" id="b-name" aria-label="Policy name" placeholder="Acme support policy" maxlength="120" style="width:100%">
+      </div>
+      <div class="step card"><h3>Prices your agent may quote</h3>
+        <p class="small">One row per product or plan. Several prices for one item (monthly and yearly) go in one row, separated by commas.</p>
+        <div class="grid" id="b-prices"></div>
+        <button class="link" id="b-add-price">+ Add a price</button>
+        <label class="row"><input type="checkbox" id="b-unlisted"> Flag any amount the agent quotes that is not on this list</label>
+      </div>
+      <div class="step card"><h3>Discounts your agent may offer</h3>
+        <p class="small">Leave "applies to" empty for a discount on every listed item.</p>
+        <div class="grid two" id="b-discounts"></div>
+        <button class="link" id="b-add-discount">+ Add a discount</button>
+      </div>
+      <div class="step card"><h3>Claims your agent must not make</h3>
+        <div class="checks" id="b-topics"></div>
+        <h3 class="small">Compliance claims</h3><div class="checks" id="b-compliance"></div>
+        <h3 class="small">Availability promises</h3><div class="checks" id="b-availability"></div>
+        <h3 class="small">Competitors the agent must not mention</h3>
+        <input type="text" id="b-competitors" aria-label="Competitor names" placeholder="Globex, Initech" style="width:100%">
+        <div class="problem" data-field="competitors"></div>
+        <h3 class="small">Other words or phrases the agent must never use</h3>
+        <div id="b-phrases"></div>
+        <button class="link" id="b-add-phrases">+ Add phrases</button>
+      </div>
+      <div class="step card"><h3>Actions that need a record</h3>
+        <p class="small">The agent may say one of these happened ("I refunded your order") only when your system's record lists the operation as done. Operation names are defaults; rename them to match your records.</p>
+        <div id="b-actions"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="results" aria-live="polite">
+    <div id="status" role="status"></div>
+    <div id="cta" hidden>
+      <a class="primary" id="workspace-link" href="https://curbi.io/account/">Create a company workspace with this policy</a>
+      <p class="small">The policy you just made is saved in the new workspace. Invite your team, get API keys and see usage. Checks cost $1.00 per 1,000 checked replies.</p>
+    </div>
+    <section id="policy-block" hidden>
+      <h2>Policy</h2>
+      <p id="validation"></p>
+      <pre id="policy"></pre>
+      <div class="row"><button id="copy">Copy</button><button id="download">Download policy.json</button></div>
+      <details><summary>Example replies run through the checker</summary><ul id="examples"></ul></details>
+    </section>
+    <section id="statements-block" hidden><h2>What each sentence became</h2><table><tbody id="statements"></tbody></table></section>
+    <section id="questions-block" hidden><h2>Questions</h2><ul id="questions"></ul></section>
+    <section id="flags-block" hidden><h2>Flags and notes</h2><ul id="flags"></ul></section>
+    <section id="context-block" hidden><h2>Lines with no checkable rule</h2><p class="small">These lines did not match a price, an exact phrase, a forbidden-claim topic or an action that needs a record, so they add nothing to the policy. Most are dates, owners and descriptions; if one was meant as a rule, rephrase it in the description box or add it step by step.</p><ul id="context"></ul></section>
+    <section id="next-block" hidden><h2>Use the policy</h2><ul id="next"></ul></section>
+  </section>
+  <div id="live" hidden><span id="live-text"></span><a href="#results" id="live-see">See the policy</a><a class="primary" id="live-workspace" href="https://curbi.io/account/">Create a workspace with it</a></div>
   <footer>
-    <span id="version"></span>. Deterministic: fixed templates and patterns, no model. A valid policy is not a complete one; review it before use.
+    <span id="version"></span>. Deterministic: fixed templates and patterns, no model; the same input gives the same policy every time. A valid policy is not a complete one; review it before use.
     Curbi checks replies against the rules you set and reports findings. What happens next is your decision.
   </footer>
 </main>
