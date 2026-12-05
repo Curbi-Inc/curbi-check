@@ -203,7 +203,7 @@ function render(r) {
   $('live-workspace').href = $('workspace-link').href;
   if (r?.input?.read) {
     const i = r.input, st = i.stats;
-    const parts = [i.name, `${i.kind === 'pdf' ? `PDF, ${i.pages} page${i.pages === 1 ? '' : 's'}${i.pagesRead < i.pages ? ` (first ${i.pagesRead} read)` : ''}` : i.kind === 'markdown' ? 'Markdown' : i.kind === 'json' ? 'JSON' : 'plain text'}`];
+    const parts = [i.name, `${i.kind === 'pdf' ? `PDF, ${i.pages} page${i.pages === 1 ? '' : 's'}${i.pagesRead < i.pages ? ` (first ${i.pagesRead} read)` : ''}` : i.kind === 'docx' ? 'Word (.docx)' : i.kind === 'markdown' ? 'Markdown' : i.kind === 'json' ? 'JSON' : 'plain text'}`];
     if (i.read === 'policy draft') parts.push('read as a policy draft');
     else parts.push(`${st.statements} line${st.statements === 1 ? '' : 's'} read${st.headings ? `, ${st.headings} heading${st.headings === 1 ? '' : 's'}` : ''}${st.tableRows ? `, ${st.tableRows} table row${st.tableRows === 1 ? '' : 's'}` : ''}${st.truncated ? ', truncated at 200,000 characters' : ''}`);
     $('file-summary').textContent = parts.join(' · ');

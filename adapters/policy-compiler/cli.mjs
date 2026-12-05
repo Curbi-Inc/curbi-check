@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Curbi, Inc.
-// Curbi policy compiler CLI. Offline: compiles a description, a draft or a policy file (PDF, .txt, .md, .json; read
+// Curbi policy compiler CLI. Offline: compiles a description, a draft or a policy file (PDF, .docx, .txt, .md, .json; read
 // exactly as the compiler page reads a dropped file), validates it with validate_policy, the published schema and
 // example replies, and writes the policy only when it is valid.
 //

@@ -4,7 +4,8 @@ Turns a company's policy into a Curbi policy (`schemas/policy.v1.schema.json`) a
 one compiler, one set of checks:
 
 - **Describe it**: plain sentences or a JSON draft, compiled as you type.
-- **Drop or upload a file**: PDF, `.txt`, `.md` or `.json`, read in the browser (`extract.mjs`, `document.mjs`, `pdf.mjs`).
+- **Drop or upload a file**: PDF, Word `.docx`, `.txt`, `.md` or `.json`, read in the browser (`extract.mjs`, `document.mjs`,
+  `pdf.mjs`, `docx.mjs`).
 - **Create step by step**: a guided form (`builder.mjs`) whose answers become a draft for the same compiler.
 
 Free, no account, no key. Deterministic: fixed templates and patterns, no model; the same input gives the same policy.

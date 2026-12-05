@@ -167,7 +167,7 @@ test('build: both targets are deterministic; the site target has no inline scrip
   const dir = mkdtempSync(join(tmpdir(), 'pcb-')), build = new URL('../build.mjs', import.meta.url).pathname, sh = a => spawnSync('node', [build, ...a], { encoding: 'utf8' });
   const a = sh(['--target', 'site', '--out-dir', join(dir, 'a')]), b = sh(['--target', 'site', '--out-dir', join(dir, 'b')]);
   assert.equal(a.status, 0, a.stderr); assert.equal(a.stdout, b.stdout.split(join(dir, 'b')).join(join(dir, 'a')));
-  assert.deepEqual(readdirSync(join(dir, 'a', 'js')).sort(), ['builder.mjs', 'check-api.js', 'compiler.mjs', 'convert.mjs', 'document.mjs', 'extract.mjs', 'mcp-handler.mjs', 'pdf.min.mjs', 'pdf.mjs',
+  assert.deepEqual(readdirSync(join(dir, 'a', 'js')).sort(), ['builder.mjs', 'check-api.js', 'compiler.mjs', 'convert.mjs', 'document.mjs', 'docx.mjs', 'extract.mjs', 'mcp-handler.mjs', 'pdf.min.mjs', 'pdf.mjs',
     'pdf.worker.min.mjs', 'proof.mjs', 'receipts.js', 'schema.js', 'ui.mjs', 'validate.mjs']);
   const html = readFileSync(join(dir, 'a', 'index.html'), 'utf8');
   const csp = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)[1];

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Curbi, Inc.
-// The compiler's three ways in: a dropped or uploaded file (PDF, .txt, .md, .json) and the step-by-step builder. All
+// The compiler's three ways in: a dropped or uploaded file (PDF, .docx, .txt, .md, .json) and the step-by-step builder. All
 // end in the same compiler and the same three checks. Offline; pdf.js is the vendored, pinned copy.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,6 +14,7 @@ import { convertFile, convertBuilt, convertText } from '../convert.mjs';
 import { readFile, fileKind, FileProblem, MAX_FILE_BYTES } from '../extract.mjs';
 import { textToLines, jsonToLines, linesToStatements, cleanTypography } from '../document.mjs';
 import { rebuild } from '../pdf.mjs';
+import { documentToLines, headingStyles, docxPart } from '../docx.mjs';
 import { draftFromState, parseAmounts, emptyState, ACTION_GROUPS } from '../builder.mjs';
 import { compile, workspaceLink, ACTIONS, TOPIC_RULES } from '../compiler.mjs';
 import { loadPdfjs, verifyPdfjs, PDFJS_PIN } from '../pdfjs-node.mjs';
@@ -24,7 +25,7 @@ const D = new URL('./corpus/', import.meta.url);
 const EXPECTED = JSON.parse(readFileSync(new URL('expected.json', D), 'utf8')).policies;
 const CREATE = JSON.parse(readFileSync(new URL('create.json', D), 'utf8')).policies;
 const NAMES = Object.keys(EXPECTED);
-const FORMATS = [['md', 'md'], ['txt', 'txt'], ['json', 'json'], ['pdf', 'pdf']];
+const FORMATS = [['md', 'md'], ['txt', 'txt'], ['json', 'json'], ['pdf', 'pdf'], ['docx', 'docx']];
 const file = (dir, name) => ({ name, bytes: readFileSync(new URL(`${dir}/${name}`, D)) });
 const rules = p => ({ name: p.name, ...(p.prices ? { prices: p.prices } : {}), ...(p.forbid ? { forbid: Object.fromEntries(p.forbid.map(f => [f.id, f.phrases])) } : {}),
   ...(p.actions ? { actions: p.actions } : {}), ...(p.discounts ? { discounts: p.discounts } : {}), ...(p.unknownAmounts ? { unknownAmounts: p.unknownAmounts } : {}) });
@@ -32,7 +33,7 @@ const clean = r => { assert.ok(r.policy, `${r.input?.name}: no policy (${r.flags
   assert.deepEqual([r.validation.validatePolicy.errors, r.validation.validatePolicy.warnings, r.validation.schema.valid], [[], [], true], r.input?.name);
   assert.ok(r.validation.examples.length > 0 && r.validation.examples.every(e => e.ok), `${r.input?.name}: example replies`); };
 
-test('the corpus: 20 policies, each in four formats, two PDF producers', () => {
+test('the corpus: 20 policies, each in five formats, two PDF producers, two .docx producers', async () => {
   assert.equal(NAMES.length, 20);
   for (const [dir, ext] of FORMATS) assert.deepEqual(readdirSync(new URL(dir, D)).sort(), NAMES.map(n => `${n}.${ext}`), dir);
   // Producer is a literal string (Chromium) or UTF-16 hex (LibreOffice).
@@ -40,6 +41,9 @@ test('the corpus: 20 policies, each in four formats, two PDF producers', () => {
     const h = m[2].replace(/^FEFF/i, ''); return String.fromCharCode(...h.match(/.{4}/g).map(x => parseInt(x, 16))); };
   const producers = NAMES.map(n => producer(readFileSync(new URL(`pdf/${n}.pdf`, D), 'latin1')));
   assert.ok(producers.filter(p => /LibreOffice/.test(p)).length >= 10 && producers.filter(p => /Skia|Chrom/i.test(p)).length >= 10, producers.join(' | '));
+  // .docx: odd numbers written by pandoc, even numbers re-saved by LibreOffice.
+  const apps = await Promise.all(NAMES.map(async n => /<Application>([^<]*)</.exec(await docxPart(readFileSync(new URL(`docx/${n}.docx`, D)), 'docProps/app.xml') ?? '')?.[1] ?? ''));
+  assert.equal(apps.filter(a => /LibreOffice/.test(a)).length, 10, apps.join(' | '));
 });
 
 const md = {};
@@ -142,18 +146,41 @@ test('PDF layout: page numbers and repeated headers are dropped, columns become 
   assert.equal(r.stats.furniture, 4);
 });
 
+test('.docx: headings by style, list items, table rows, tracked deletions left out, typography cleaned', () => {
+  const styles = '<w:styles><w:style w:type="paragraph" w:styleId="Berschrift1"><w:name w:val="heading 1"/></w:style><w:style w:type="paragraph" w:styleId="Titel"><w:name w:val="Title"/></w:style></w:styles>';
+  const P = (body, ppr = '') => `<w:p>${ppr ? `<w:pPr>${ppr}</w:pPr>` : ''}${body}</w:p>`, R = t => `<w:r><w:t xml:space="preserve">${t}</w:t></w:r>`;
+  const xml = `<w:document><w:body>${P(R('Refund Policy'), '<w:pStyle w:val="Titel"/>')}${P(R('Plans'), '<w:pStyle w:val="Berschrift1"/>')}`
+    + P(R('Never say &#8220;risk-free&#8221;.'), '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>')
+    + P(`${R('Never promise ')}<w:del><w:r><w:delText>a</w:delText></w:r></w:del><w:ins>${R('a refund')}</w:ins>${R(' &amp; never say "guaranteed".')}`)
+    + P(`${R('Starter')}<w:r><w:tab/></w:r>${R('$19 per month')}`)
+    + `<w:tbl><w:tr><w:tc>${P(R('Plan'))}</w:tc><w:tc>${P(R('Monthly'))}</w:tc></w:tr><w:tr><w:tc>${P(R('Pro'))}</w:tc><w:tc>${P(R('$49'))}</w:tc></w:tr></w:tbl></w:body></w:document>`;
+  const lines = documentToLines(xml, headingStyles(styles));
+  assert.deepEqual(lines.map(l => [l.kind, l.text]), [['heading', 'Refund Policy'], ['heading', 'Plans'], ['item', `Never say ${String.fromCharCode(0x201c)}risk-free${String.fromCharCode(0x201d)}.`],
+    ['text', 'Never promise a refund & never say "guaranteed".'], ['row', 'Starter $19 per month'], ['row', 'Plan Monthly'], ['row', 'Pro $49']]);
+  assert.deepEqual(lines.filter(l => l.kind === 'row').map(l => l.cells), [['Starter', '$19 per month'], ['Plan', 'Monthly'], ['Pro', '$49']]);
+  // Curly quotes reach the compiler as they do from every other format, and it reads them as quotes.
+  assert.deepEqual(compile(lines[2].text).policy.forbid[0].phrases, ['risk-free']);
+});
+
 test('files that cannot be read say why, in plain words', async () => {
   const bad = async (f, code) => { await assert.rejects(readFile(f, deps), e => e instanceof FileProblem && e.code === code, code); };
   await bad(file('edge', 'password-protected.pdf'), 'pdf_password');
   await bad(file('edge', 'no-text-layer.pdf'), 'pdf_no_text');
   await bad({ name: 'x.txt', bytes: new Uint8Array() }, 'empty');
   await bad({ name: 'x.txt', bytes: new Uint8Array(MAX_FILE_BYTES + 1).fill(65) }, 'too_large');
-  await bad({ name: 'policy.docx', bytes: new Uint8Array([80, 75, 3, 4, 0, 0]) }, 'unsupported_type');
+  await bad(file('edge', 'password-protected.docx'), 'docx_password');
+  await bad(file('edge', 'legacy-word-97.doc'), 'doc_legacy');
+  await bad({ name: 'policy.docx', bytes: new Uint8Array([80, 75, 3, 4, 0, 0]) }, 'docx_unreadable');
+  await bad({ name: 'policy.docx', bytes: new TextEncoder().encode('not a zip at all') }, 'docx_unreadable');
+  await bad({ name: 'policy.pptx', bytes: new Uint8Array([80, 75, 3, 4, 0, 0]) }, 'unsupported_type');
+  await assert.rejects(readFile(file('edge', 'password-protected.docx'), deps), /password protected/);
   await bad({ name: 'x.bin', bytes: new Uint8Array(4096).map((_, i) => (i * 7919) % 256) }, 'not_text');
   await bad({ name: 'x.json', bytes: new TextEncoder().encode('{"prices": [') }, 'bad_json');
   await bad({ name: 'x.pdf', bytes: new TextEncoder().encode('%PDF-1.7 this is not a pdf') }, 'pdf_unreadable');
-  // The type comes from the content first: a PDF with the wrong name is still a PDF; UTF-16 text decodes.
+  // The type comes from the content first: a PDF with the wrong name is still a PDF; a .docx with no extension is a
+  // .docx; UTF-16 text decodes.
   assert.equal(fileKind('policy.txt', readFileSync(new URL('pdf/01-saas-billing.pdf', D))), 'pdf');
+  assert.equal(fileKind('policy', readFileSync(new URL('docx/01-saas-billing.docx', D))), 'docx');
   const utf16 = new Uint8Array([0xff, 0xfe, ...[...'Never say "risk-free".'].flatMap(c => [c.charCodeAt(0), 0])]);
   assert.deepEqual((await convertFile({ name: 'w.txt', bytes: utf16 }, deps)).policy.forbid[0].phrases, ['risk-free']);
 });
@@ -192,7 +219,7 @@ test('pdf.js is the pinned, unmodified copy; a changed copy is refused', () => {
 });
 
 test('zero-inference and no network: the new modules call no model, open no connection and pass PDFs as bytes', () => {
-  for (const f of ['document.mjs', 'pdf.mjs', 'extract.mjs', 'builder.mjs', 'convert.mjs', 'ui.mjs', 'pdfjs-node.mjs']) {
+  for (const f of ['document.mjs', 'pdf.mjs', 'docx.mjs', 'extract.mjs', 'builder.mjs', 'convert.mjs', 'ui.mjs', 'pdfjs-node.mjs']) {
     const src = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
     assert.doesNotMatch(src, /\bfetch\s*\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|navigator\.connection/, f);
     assert.doesNotMatch(src, /anthropic|openai|generativelanguage|bedrock|\/v1\/messages|chat\/completions|\bllm\b|localStorage|indexedDB|document\.cookie/i, f);
