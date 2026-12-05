@@ -6,58 +6,62 @@
 <!-- The page sends nothing: there is no connect-src, and nothing loads from another origin. -->
 <meta http-equiv="Content-Security-Policy" content="<!--CSP-->">
 <title>Curbi policy compiler</title>
-<style>
-  :root { --bg: #ffffff; --fg: #1b1d21; --muted: #5d636e; --line: #d9dce1; --panel: #f6f7f9; --accent: #1f5fbf; --accent-fg: #ffffff; --ok: #1e7a46; --warn: #9a5b00; --bad: #b3261e; --drop: #e8f0fc; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #14161a; --fg: #e8eaee; --muted: #a3a9b4; --line: #2f333b; --panel: #1c1f24; --accent: #7aa7ff; --accent-fg: #0d1626; --ok: #5fc58b; --warn: #e3a64a; --bad: #ff8a80; --drop: #1b2740; } }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 980px; margin: 0 auto; padding: 24px 16px 64px; }
-  h1 { font-size: 1.6rem; margin: 0 0 4px; } h2 { font-size: 1.1rem; margin: 24px 0 8px; } h3 { font-size: 1rem; margin: 18px 0 6px; }
-  p { margin: 6px 0; color: var(--muted); } .small { font-size: .9rem; }
-  textarea { width: 100%; min-height: 170px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); font: inherit; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
-  button, select, input[type=text], input[type=number] { font: inherit; padding: 7px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
-  input[type=text], input[type=number] { min-width: 0; }
-  button { cursor: pointer; } button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
-  a.primary { display: inline-block; padding: 9px 16px; border-radius: 6px; text-decoration: none; font-weight: 600; word-break: normal; background: var(--accent); color: var(--accent-fg); }
-  button.link { border: 0; background: none; color: var(--accent); padding: 4px 6px; }
-  [role=tablist] { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 18px 0 14px; flex-wrap: wrap; }
-  [role=tab] { border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; background: none; padding: 9px 14px; margin-bottom: -1px; color: var(--muted); }
-  [role=tab][aria-selected=true] { border-color: var(--line); background: var(--bg); color: var(--fg); font-weight: 600; }
-  #drop { border: 2px dashed var(--line); border-radius: 10px; padding: 34px 16px; text-align: center; background: var(--panel); }
-  #drop.over, body.dragging #drop { border-color: var(--accent); background: var(--drop); }
-  #drop strong { display: block; font-size: 1.1rem; margin-bottom: 4px; }
-  #file-input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-  label.button { display: inline-block; padding: 8px 14px; border-radius: 6px; background: var(--accent); color: var(--accent-fg); cursor: pointer; font-weight: 600; margin-top: 10px; }
-  #file-input:focus-visible + label.button { outline: 2px solid var(--fg); outline-offset: 2px; }
-  .card { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 12px 0; }
-  #builder { counter-reset: step; } .step { counter-increment: step; } .step > h3:first-child::before { content: counter(step) ". "; color: var(--muted); }
-  .grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) auto; gap: 6px 8px; align-items: center; }
-  .grid.two { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; }
-  .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 14px; }
-  .checks label { display: flex; gap: 6px; align-items: baseline; padding: 3px 0; }
-  .op { font-size: .85rem; padding: 3px 6px; margin: 0 0 6px 22px; width: calc(100% - 22px); max-width: 220px; }
-  .problem { color: var(--bad); font-size: .9rem; margin: 2px 0; } .problem:empty { display: none; }
-  #status { font-weight: 600; margin: 4px 0 0; }
-  #status[data-status=compiled] { color: var(--ok); } #status[data-status=compiled_with_flags] { color: var(--warn); } #status[data-status=rejected] { color: var(--bad); }
-  #results { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 6px; }
-  #cta { margin: 14px 0; padding: 14px 16px; border: 1px solid var(--accent); border-radius: 8px; }
-  #cta p { margin: 8px 0 0; }
-  table { width: 100%; border-collapse: collapse; font-size: .95rem; table-layout: fixed; } td { border-top: 1px solid var(--line); padding: 6px 8px; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
-  td:first-child { width: 46%; } td:nth-child(2) { width: 7.5em; }
-  td:nth-child(2) { white-space: nowrap; color: var(--muted); }
-  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px; overflow-x: auto; font-size: .85rem; max-height: 480px; }
-  ul { padding-left: 20px; } li { margin: 6px 0; } li.note { color: var(--muted); } .q { font-style: italic; }
-  a { color: var(--accent); word-break: break-word; } footer { margin-top: 36px; font-size: .85rem; color: var(--muted); }
-  details > summary { cursor: pointer; color: var(--muted); margin: 6px 0; }
-  #live { position: sticky; bottom: 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 14px; margin: 18px -14px 0; background: var(--bg); border-top: 1px solid var(--line); box-shadow: 0 -4px 12px rgba(0,0,0,.06); font-size: .92rem; }
-  #live-text { flex: 1 1 260px; } #live[data-status=compiled] #live-text::before, #live[data-status=compiled_with_flags] #live-text::before { content: "✓ "; color: var(--ok); }
-  #live a.primary { padding: 6px 12px; font-size: .9rem; }
-  @media (max-width: 640px) { .grid, .grid.two { grid-template-columns: 1fr 1fr; } }
+<style id="pc-page">
+  /* The standalone page only. Embedded in a site page (build --target embed), this block is left out. */
+  body { margin: 0; background: #ffffff; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  @media (prefers-color-scheme: dark) { body { background: #14161a; } }
+</style>
+<style id="pc-style">
+  /* Every rule is scoped to #pc, so the compiler can sit inside another page without restyling it. */
+  #pc { --bg: #ffffff; --fg: #1b1d21; --muted: #5d636e; --line: #d9dce1; --panel: #f6f7f9; --accent: #1f5fbf; --accent-fg: #ffffff; --ok: #1e7a46; --warn: #9a5b00; --bad: #b3261e; --drop: #e8f0fc; }
+  @media (prefers-color-scheme: dark) { #pc { --bg: #14161a; --fg: #e8eaee; --muted: #a3a9b4; --line: #2f333b; --panel: #1c1f24; --accent: #7aa7ff; --accent-fg: #0d1626; --ok: #5fc58b; --warn: #e3a64a; --bad: #ff8a80; --drop: #1b2740; } }
+  #pc, #pc * { box-sizing: border-box; }
+  #pc { max-width: 980px; margin: 0 auto; padding: 24px 16px 64px; color: var(--fg); }
+  #pc h1 { font-size: 1.6rem; margin: 0 0 4px; } #pc h2 { font-size: 1.1rem; margin: 24px 0 8px; } #pc h3 { font-size: 1rem; margin: 18px 0 6px; }
+  #pc p { margin: 6px 0; color: var(--muted); } #pc .small { font-size: .9rem; }
+  #pc textarea { width: 100%; min-height: 170px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); font: inherit; }
+  #pc .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+  #pc button, #pc select, #pc input[type=text], #pc input[type=number] { font: inherit; padding: 7px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
+  #pc input[type=text], #pc input[type=number] { min-width: 0; }
+  #pc button { cursor: pointer; } #pc button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  #pc a.primary { display: inline-block; padding: 9px 16px; border-radius: 6px; text-decoration: none; font-weight: 600; word-break: normal; background: var(--accent); color: var(--accent-fg); }
+  #pc button.link { border: 0; background: none; color: var(--accent); padding: 4px 6px; }
+  #pc [role=tablist] { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 18px 0 14px; flex-wrap: wrap; }
+  #pc [role=tab] { border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; background: none; padding: 9px 14px; margin-bottom: -1px; color: var(--muted); }
+  #pc [role=tab][aria-selected=true] { border-color: var(--line); background: var(--bg); color: var(--fg); font-weight: 600; }
+  #pc #drop { border: 2px dashed var(--line); border-radius: 10px; padding: 34px 16px; text-align: center; background: var(--panel); }
+  #pc #drop.over, body.dragging #pc #drop { border-color: var(--accent); background: var(--drop); }
+  #pc #drop strong { display: block; font-size: 1.1rem; margin-bottom: 4px; }
+  #pc #file-input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  #pc label.button { display: inline-block; padding: 8px 14px; border-radius: 6px; background: var(--accent); color: var(--accent-fg); cursor: pointer; font-weight: 600; margin-top: 10px; }
+  #pc #file-input:focus-visible + label.button { outline: 2px solid var(--fg); outline-offset: 2px; }
+  #pc .card { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 12px 0; }
+  #pc #builder { counter-reset: step; } #pc .step { counter-increment: step; } #pc .step > h3:first-child::before { content: counter(step) ". "; color: var(--muted); }
+  #pc .grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) auto; gap: 6px 8px; align-items: center; }
+  #pc .grid.two { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; }
+  #pc .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 14px; }
+  #pc .checks label { display: flex; gap: 6px; align-items: baseline; padding: 3px 0; }
+  #pc .op { font-size: .85rem; padding: 3px 6px; margin: 0 0 6px 22px; width: calc(100% - 22px); max-width: 220px; }
+  #pc .problem { color: var(--bad); font-size: .9rem; margin: 2px 0; } #pc .problem:empty { display: none; }
+  #pc #status { font-weight: 600; margin: 4px 0 0; }
+  #pc #status[data-status=compiled] { color: var(--ok); } #pc #status[data-status=compiled_with_flags] { color: var(--warn); } #pc #status[data-status=rejected] { color: var(--bad); }
+  #pc #results { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 6px; }
+  #pc #cta { margin: 14px 0; padding: 14px 16px; border: 1px solid var(--accent); border-radius: 8px; }
+  #pc #cta p { margin: 8px 0 0; }
+  #pc table { width: 100%; border-collapse: collapse; font-size: .95rem; table-layout: fixed; } #pc td { border-top: 1px solid var(--line); padding: 6px 8px; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #pc td:first-child { width: 46%; } #pc td:nth-child(2) { width: 7.5em; white-space: nowrap; color: var(--muted); }
+  #pc pre { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px; overflow-x: auto; font-size: .85rem; max-height: 480px; }
+  #pc ul { padding-left: 20px; } #pc li { margin: 6px 0; } #pc li.note { color: var(--muted); } #pc .q { font-style: italic; }
+  #pc a { color: var(--accent); word-break: break-word; } #pc .pc-foot { margin-top: 36px; font-size: .85rem; color: var(--muted); }
+  #pc details > summary { cursor: pointer; color: var(--muted); margin: 6px 0; }
+  #pc #live { position: sticky; bottom: 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 14px; margin: 18px -14px 0; background: var(--bg); border-top: 1px solid var(--line); box-shadow: 0 -4px 12px rgba(0,0,0,.06); font-size: .92rem; }
+  #pc #live-text { flex: 1 1 260px; } #pc #live[data-status=compiled] #live-text::before, #pc #live[data-status=compiled_with_flags] #live-text::before { content: "\2713  "; color: var(--ok); }
+  #pc #live a.primary { padding: 6px 12px; font-size: .9rem; }
+  @media (max-width: 640px) { #pc .grid, #pc .grid.two { grid-template-columns: 1fr 1fr; } }
 </style>
 </head>
 <body>
-<main>
+<main id="pc">
   <h1>Curbi policy compiler</h1>
   <p>Turn your company's policy into a Curbi policy: describe it, drop the policy file, or build it step by step. Each path gives the same kind of valid policy, checked as you go. It runs in your browser: nothing is sent anywhere, and there is no account.</p>
 
@@ -141,10 +145,10 @@
     <section id="next-block" hidden><h2>Use the policy</h2><ul id="next"></ul></section>
   </section>
   <div id="live" hidden><span id="live-text"></span><a href="#results" id="live-see">See the policy</a><a class="primary" id="live-workspace" href="https://curbi.io/account/">Create a workspace with it</a></div>
-  <footer>
+  <p class="pc-foot">
     <span id="version"></span>. Deterministic: fixed templates and patterns, no model; the same input gives the same policy every time. A valid policy is not a complete one; review it before use.
     Curbi checks replies against the rules you set and reports findings. What happens next is your decision.
-  </footer>
+  </p>
 </main>
 <!--SCRIPTS-->
 </body>

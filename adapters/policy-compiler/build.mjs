@@ -5,6 +5,7 @@
 // schema. Deterministic: the same commit always builds the same bytes. Two targets:
 //   --target site --out-dir DIR   index.html + js/*, same-origin files only, no inline script. Works under curbi.io's
 //                                 current header (script-src 'self'; connect-src 'self'). This is what gets hosted.
+//   --target embed --out-dir DIR  fragment.html + js/*: the compiler for a host page's own chrome (curbi.io/compile/).
 //   --target file --out FILE      one self-contained offline file (inline scripts, data: modules), for download.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -66,8 +67,8 @@ const { ACCEPT } = await import('./extract.mjs');
 const page = (csp, scripts) => [['<!--CSP-->', csp], ['<!--SCRIPTS-->', scripts], ['<!--EXAMPLES-->', examples], ['<!--SAMPLES-->', sampleOptions], ['<!--SAMPLES-DATA-->', sampleData], ['<!--ACCEPT-->', ACCEPT]]
   .reduce((doc, [m, v]) => put(doc, m, v), read('adapters/policy-compiler/page.html'));
 
-if (target === 'site') {
-  const dir = arg('--out-dir', new URL('dist/site', import.meta.url).pathname), files = {};
+if (target === 'site' || target === 'embed') {
+  const dir = arg('--out-dir', new URL(`dist/${target}`, import.meta.url).pathname), files = {};
   files['js/schema.js'] = schemaJs;
   files['js/receipts.js'] = read('checker/receipts.js');
   files['js/check-api.js'] = read('checker/check-api.js');
@@ -75,6 +76,17 @@ if (target === 'site') {
   for (const [f, text] of Object.entries(VENDOR)) files[`js/${f}`] = text;
   files['index.html'] = page("default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'",
     ['js/schema.js', 'js/receipts.js', 'js/check-api.js'].map(f => `<script src="${f}"></script>`).join('\n') + '\n<script type="module" src="js/ui.mjs"></script>');
+  if (target === 'embed') {
+    // The compiler inside another page (curbi.io's site chrome): its scoped styles, its <main> and its scripts, with
+    // no document shell and no meta CSP (the host page's header applies). Dark mode follows the host's theme switch.
+    const html = files['index.html'];
+    delete files['index.html'];
+    const style = /<style id="pc-style">[\s\S]*?<\/style>/.exec(html)[0], main = /<main id="pc">[\s\S]*<\/main>/.exec(html)[0];
+    const scripts = html.slice(html.indexOf('</main>') + 7, html.indexOf('</body>')).trim();
+    const dark = /@media \(prefers-color-scheme: dark\) \{ (#pc \{[^}]*\}) \}/;
+    if (!dark.test(style)) throw new Error('page.html: expected the #pc dark-mode block');
+    files['fragment.html'] = `${style.replace(dark, (_, rule) => `:root[data-c55-theme="dark"] ${rule}`)}\n${main}\n${scripts}\n`;
+  }
   for (const [f, text] of Object.entries(files)) { mkdirSync(dirname(join(dir, f)), { recursive: true }); writeFileSync(join(dir, f), text); }
   const listing = Object.keys(files).sort().map(f => `${sha(files[f])}  ${f}`).join('\n');
   console.log(listing); console.log(`${sha(listing + '\n')}  (sha256 of the listing above) -> ${dir}`);
@@ -89,4 +101,4 @@ if (target === 'site') {
       `<script type="module">import 'curbi:ui.mjs';</script>`].join('\n'));
   mkdirSync(dirname(out), { recursive: true }); writeFileSync(out, html);
   console.log(`${sha(html)}  ${out} (${html.length} bytes)`);
-} else throw new Error('--target must be site or file');
+} else throw new Error('--target must be site, embed or file');

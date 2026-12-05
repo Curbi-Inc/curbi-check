@@ -8,6 +8,7 @@ import { readFileSync, readdirSync, mkdtempSync, copyFileSync, writeFileSync } f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { convertFile, convertBuilt, convertText } from '../convert.mjs';
 import { readFile, fileKind, FileProblem, MAX_FILE_BYTES } from '../extract.mjs';
@@ -197,4 +198,18 @@ test('zero-inference and no network: the new modules call no model, open no conn
     assert.doesNotMatch(src, /anthropic|openai|generativelanguage|bedrock|\/v1\/messages|chat\/completions|\bllm\b|localStorage|indexedDB|document\.cookie/i, f);
   }
   assert.match(readFileSync(new URL('../pdf.mjs', import.meta.url), 'utf8'), /getDocument\(\{ data: bytes, isEvalSupported: false/);
+});
+
+test('embed build: the compiler for a host page, scoped so it cannot restyle the page around it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pce-')), build = new URL('../build.mjs', import.meta.url).pathname;
+  const e = spawnSync('node', [build, '--target', 'embed', '--out-dir', join(dir, 'e')], { encoding: 'utf8' }), s = spawnSync('node', [build, '--target', 'site', '--out-dir', join(dir, 's')], { encoding: 'utf8' });
+  assert.equal(e.status, 0, e.stderr);
+  const frag = readFileSync(join(dir, 'e', 'fragment.html'), 'utf8');
+  assert.doesNotMatch(frag, /<html|<head|<body|http-equiv|id="pc-page"/);
+  assert.match(frag, /^<style id="pc-style">/); assert.match(frag, /:root\[data-c55-theme="dark"\] #pc \{/); assert.doesNotMatch(frag, /prefers-color-scheme/);
+  // Every style rule is under #pc (or the page-level drag state on body).
+  const rules = /<style id="pc-style">([\s\S]*?)<\/style>/.exec(frag)[1].replace(/\/\*[\s\S]*?\*\//g, '').replace(/@media[^{]+\{/g, '').match(/[^{}]+(?=\{)/g).map(x => x.trim()).filter(Boolean);
+  for (const sel of rules.flatMap(r => r.split(','))) assert.match(sel.trim(), /^(#pc\b|body\.dragging #pc\b|:root\[data-c55-theme="dark"\] #pc\b)/, sel);
+  assert.deepEqual(readdirSync(join(dir, 'e', 'js')).sort(), readdirSync(join(dir, 's', 'js')).sort());
+  for (const f of readdirSync(join(dir, 'e', 'js'))) assert.deepEqual(readFileSync(join(dir, 'e', 'js', f)), readFileSync(join(dir, 's', 'js', f)), f);
 });

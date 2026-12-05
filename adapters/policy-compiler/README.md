@@ -86,4 +86,9 @@ A policy that fails 1 or 2 is not returned (`status: rejected`). Lint warnings a
 - valid under curbi.io's current Content-Security-Policy (`script-src 'self'`);
 - everything runs in the browser, and the page sends nothing.
 
+`--target embed --out-dir DIR` writes `fragment.html` and the same `js/*` for a host page that has its own header,
+footer and Content-Security-Policy. This is how curbi.io/compile/ is built (curbi-platform `v66/compile-page.mjs`).
+Every style is scoped under `#pc`, so it cannot restyle the page around it, and dark mode follows the host's theme
+switch.
+
 `--target file --out FILE` writes one self-contained offline file instead, with pdf.js inline.
