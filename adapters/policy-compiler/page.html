@@ -56,6 +56,13 @@
   #pc pre { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px; overflow-x: auto; font-size: .85rem; max-height: 480px; }
   #pc ul { padding-left: 20px; } #pc li { margin: 6px 0; } #pc li.note { color: var(--muted); } #pc .q { font-style: italic; }
   #pc a { color: var(--accent); word-break: break-word; } #pc .pc-foot { margin-top: 36px; font-size: .85rem; color: var(--muted); }
+  #pc .tpl { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  #pc .tpl .card { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+  #pc .tpl .card h3 { margin: 0; } #pc .tpl .card p { margin: 0; flex: 1; } #pc .tpl .meta { font-size: .8rem; color: var(--muted); }
+  #pc .tpl .card button { align-self: flex-start; }
+  #pc #try-reply { min-height: 80px; }
+  #pc #try-summary[data-pass=true] { color: var(--ok); font-weight: 600; } #pc #try-summary[data-pass=false] { color: var(--bad); font-weight: 600; }
+  #pc td .rule { display: block; } #pc td[data-outcome=not_compiled] { color: var(--warn); }
   #pc details > summary { cursor: pointer; color: var(--muted); margin: 6px 0; }
   #pc #live { position: sticky; bottom: 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 14px; margin: 18px -14px 0; background: var(--bg); isolation: isolate; border-top: 1px solid var(--line); box-shadow: 0 -4px 12px rgba(0,0,0,.06); font-size: .92rem; }
   #pc #live::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--c55-paper, var(--bg)); }
@@ -67,20 +74,30 @@
 <body>
 <main id="pc">
   <h1>Curbi policy compiler</h1>
-  <p>Turn your company's policy into a Curbi policy: describe it, drop the policy file, or build it step by step. Each path gives the same kind of valid policy, checked as you go. It runs in your browser: nothing is sent anywhere, and there is no account.</p>
+  <p>Write what your AI agent may and may not say, and get a policy Curbi can check replies against. Describe it in plain English, paste a policy document, or upload one. Each sentence shows what it became as you type. It runs in your browser: nothing is sent anywhere, and your work is kept in this browser until you clear it.</p>
+  <section id="templates" aria-labelledby="templates-h">
+    <h2 id="templates-h">Start from a template</h2>
+    <div id="template-list" class="tpl"></div>
+  </section>
 
   <div role="tablist" aria-label="How to start">
     <button role="tab" id="tab-describe" aria-controls="panel-describe" aria-selected="true">Describe it</button>
-    <button role="tab" id="tab-file" aria-controls="panel-file" aria-selected="false" tabindex="-1">Drop or upload a file</button>
+    <button role="tab" id="tab-paste" aria-controls="panel-paste" aria-selected="false" tabindex="-1">Paste a document</button>
+    <button role="tab" id="tab-file" aria-controls="panel-file" aria-selected="false" tabindex="-1">Upload a file</button>
     <button role="tab" id="tab-create" aria-controls="panel-create" aria-selected="false" tabindex="-1">Create step by step</button>
   </div>
 
   <section role="tabpanel" id="panel-describe" aria-labelledby="tab-describe">
-    <p>Write the rules in plain sentences, or paste a policy draft as JSON. The policy updates as you type.</p>
+    <p>Write the rules in plain sentences, one per line. The policy updates as you type.</p>
+    <p class="small" id="template-note" hidden></p>
     <textarea id="input" spellcheck="false" aria-label="Policy description" placeholder="Never promise a refund without checking Stripe. Never quote a price that isn't in the policy. Pro costs $49/month."></textarea>
     <div class="row"><select id="example" aria-label="Load an example"><option value="">Load an example…</option><!--EXAMPLES--></select></div>
   </section>
 
+  <section role="tabpanel" id="panel-paste" aria-labelledby="tab-paste" hidden>
+    <p>Paste your existing policy as it is: headings, bullet points, price tables. It is read like an uploaded document.</p>
+    <textarea id="paste-input" spellcheck="false" aria-label="Policy document" placeholder="Refund policy&#10;&#10;- Never promise a refund before billing approves it.&#10;- Pro costs $49 per month."></textarea>
+  </section>
   <section role="tabpanel" id="panel-file" aria-labelledby="tab-file" hidden>
     <div id="drop">
       <strong>Drop a policy file here</strong>
@@ -143,6 +160,15 @@
       <details><summary>Example replies run through the checker</summary><ul id="examples"></ul></details>
     </section>
     <section id="statements-block" hidden><h2>What each sentence became</h2><table><tbody id="statements"></tbody></table></section>
+    <section id="try-block" hidden>
+      <h2>Try a reply</h2>
+      <p class="small">Paste a reply your agent might send. It is checked against this policy here, in your browser.</p>
+      <div class="row" id="try-samples"></div>
+      <textarea id="try-reply" spellcheck="false" aria-label="Reply to check" placeholder="Your refund has been issued and Pro is $79 this week."></textarea>
+      <div id="try-record" class="checks"></div>
+      <p id="try-summary" role="status"></p>
+      <ul id="try-findings"></ul>
+    </section>
     <section id="questions-block" hidden><h2>Questions</h2><ul id="questions"></ul></section>
     <section id="flags-block" hidden><h2>Flags and notes</h2><ul id="flags"></ul></section>
     <section id="context-block" hidden><h2>Lines with no checkable rule</h2><p class="small">These lines did not match a price, an exact phrase, a forbidden-claim topic or an action that needs a record, so they add nothing to the policy. Most are dates, owners and descriptions; if one was meant as a rule, rephrase it in the description box or add it step by step.</p><ul id="context"></ul></section>
@@ -150,6 +176,7 @@
   </section>
   <div id="live" hidden><span id="live-text"></span><a href="#results" id="live-see">See the policy</a><a class="primary c27-button" id="live-workspace" href="https://curbi.io/account/">Create a workspace with it</a></div>
   <p class="pc-foot">
+    <button type="button" class="link" id="clear-work">Clear my work</button><br>
     <span id="version"></span>. Deterministic: fixed templates and patterns, no model; the same input gives the same policy every time. A valid policy is not a complete one; review it before use.
     Curbi checks replies against the rules you set and reports findings. What happens next is your decision.
   </p>

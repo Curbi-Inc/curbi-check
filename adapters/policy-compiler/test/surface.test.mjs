@@ -219,11 +219,15 @@ test('pdf.js is the pinned, unmodified copy; a changed copy is refused', () => {
 });
 
 test('zero-inference and no network: the new modules call no model, open no connection and pass PDFs as bytes', () => {
-  for (const f of ['document.mjs', 'pdf.mjs', 'docx.mjs', 'extract.mjs', 'builder.mjs', 'convert.mjs', 'ui.mjs', 'pdfjs-node.mjs']) {
+  for (const f of ['document.mjs', 'pdf.mjs', 'docx.mjs', 'extract.mjs', 'builder.mjs', 'convert.mjs', 'templates.mjs', 'explain.mjs', 'ui.mjs', 'pdfjs-node.mjs']) {
     const src = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
     assert.doesNotMatch(src, /\bfetch\s*\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|navigator\.connection/, f);
-    assert.doesNotMatch(src, /anthropic|openai|generativelanguage|bedrock|\/v1\/messages|chat\/completions|\bllm\b|localStorage|indexedDB|document\.cookie/i, f);
+    assert.doesNotMatch(src, /anthropic|openai|generativelanguage|bedrock|\/v1\/messages|chat\/completions|\bllm\b|indexedDB|document\.cookie|sessionStorage/i, f);
+    // Work in progress is kept in this browser only, under one key, by the page; no other module stores anything.
+    if (f === 'ui.mjs') assert.deepEqual([...src.matchAll(/localStorage\.(\w+)\(([^,)]*)/g)].map(m => `${m[1]}(${m[2]})`).sort(), ['getItem(SAVE)', 'removeItem(SAVE)', 'setItem(SAVE)'], f);
+    else assert.doesNotMatch(src, /localStorage/, f);
   }
+  assert.match(readFileSync(new URL('../ui.mjs', import.meta.url), 'utf8'), /const SAVE = 'curbi\.compile\.v1';/);
   assert.match(readFileSync(new URL('../pdf.mjs', import.meta.url), 'utf8'), /getDocument\(\{ data: bytes, isEvalSupported: false/);
 });
 

@@ -26,8 +26,10 @@ const MODULES = [
   ['pdf.mjs', 'adapters/policy-compiler/pdf.mjs', { './document.mjs': './document.mjs' }],
   ['extract.mjs', 'adapters/policy-compiler/extract.mjs', { './document.mjs': './document.mjs', './pdf.mjs': './pdf.mjs', './docx.mjs': './docx.mjs' }],
   ['builder.mjs', 'adapters/policy-compiler/builder.mjs', { './compiler.mjs': './compiler.mjs' }],
+  ['templates.mjs', 'adapters/policy-compiler/templates.mjs', {}],
+  ['explain.mjs', 'adapters/policy-compiler/explain.mjs', {}],
   ['convert.mjs', 'adapters/policy-compiler/convert.mjs', { './compiler.mjs': './compiler.mjs', './validate.mjs': './validate.mjs', './document.mjs': './document.mjs', './extract.mjs': './extract.mjs', './builder.mjs': './builder.mjs' }],
-  ['ui.mjs', 'adapters/policy-compiler/ui.mjs', { './compiler.mjs': './compiler.mjs', './convert.mjs': './convert.mjs', './extract.mjs': './extract.mjs', './builder.mjs': './builder.mjs' }],
+  ['ui.mjs', 'adapters/policy-compiler/ui.mjs', { './compiler.mjs': './compiler.mjs', './convert.mjs': './convert.mjs', './extract.mjs': './extract.mjs', './builder.mjs': './builder.mjs', './templates.mjs': './templates.mjs', './explain.mjs': './explain.mjs' }],
 ];
 // pdf.js, vendored unmodified and pinned: each file must match vendor/pdfjs/PIN.json, or the build stops. The page
 // imports it only when a PDF arrives (ui.mjs PDFJS_MAIN / PDFJS_WORKER).

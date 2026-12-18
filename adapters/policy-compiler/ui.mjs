@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Curbi, Inc.
-// The policy compiler page. Three ways in (describe, drop or upload a file, create step by step), one compiler, one
-// set of checks, one result. Everything runs in the browser: files are read from memory, nothing is sent anywhere,
-// and nothing is stored. All user and file text is rendered with textContent.
+// The policy compiler page. Ways in: a template, plain sentences, a pasted document, a dropped or uploaded file, or
+// step by step. One compiler, one set of checks, one result, explained sentence by sentence, with a reply tester.
+// Everything runs in the browser: files are read from memory and nothing is sent anywhere. The work in progress is
+// kept in this browser's localStorage (and only there) so a reload does not lose it. All text is set with textContent.
 import { NEXT_STEPS, COMPILER, COMPILER_VERSION, workspaceLink, WORKSPACE_URL, TOPIC_RULES, COMPLIANCE_RULE, AVAILABILITY_RULE } from './compiler.mjs';
-import { convertText, convertDocument, convertBuilt } from './convert.mjs';
+import { convertText, convertDocument, convertBuilt, convertPasted } from './convert.mjs';
+import { TEMPLATES, template } from './templates.mjs';
+import { explainRule, outcomeText, tryReply } from './explain.mjs';
 import { readFile, FileProblem } from './extract.mjs';
 import { emptyState, ACTION_GROUPS, TOPIC_LABELS } from './builder.mjs';
 
@@ -17,9 +20,10 @@ const loadPdfjs = async () => { globalThis.pdfjsWorker ??= await import(PDFJS_WO
 const STATUS = { compiled: 'Compiled. The policy is valid and every rule fired on its example reply.',
   compiled_with_flags: 'Compiled, with flags. The policy is valid; review the flags and questions below before using it.',
   rejected: 'Not compiled. Nothing in the input produced a valid, checkable rule, so no policy is shown.' };
-const PATHS = ['describe', 'file', 'create'];
+const PATHS = ['describe', 'paste', 'file', 'create'];
 let active = 'describe';
-const results = {}, answers = { describe: {}, file: {} };
+const results = {}, answers = { describe: {}, paste: {}, file: {} };
+let tplId = null;
 let doc = null, docPath = 'upload';
 
 // ---- running: the latest input wins; a slower earlier run never overwrites a newer result
@@ -28,7 +32,8 @@ async function run(path) {
   const n = seq[path] = (seq[path] ?? 0) + 1;
   let r;
   try {
-    if (path === 'describe') r = $('input').value.trim() ? await convertText($('input').value, { ...deps, answers: answers.describe }) : null;
+    if (path === 'describe') r = $('input').value.trim() ? await convertText($('input').value, { ...deps, answers: answers.describe, ...(tplId ? { name: template(tplId).name } : {}) }) : null;
+    else if (path === 'paste') r = $('paste-input').value.trim() ? await convertPasted($('paste-input').value, { ...deps, answers: answers.paste }) : null;
     else if (path === 'file') r = doc ? await convertDocument(doc, { ...deps, answers: answers.file, path: docPath }) : null;
     else r = await convertBuilt(bstate, deps);
   } catch (e) { r = { status: 'rejected', policy: null, statements: [], questions: [], notes: [], flags: [{ code: 'error', message: String(e?.message ?? e) }], validation: null }; }
@@ -36,6 +41,7 @@ async function run(path) {
   results[path] = r;
   if (path === 'create') showProblems(r?.input?.problems ?? []);
   if (path === active) render(r);
+  save();
 }
 const pending = {};
 const schedule = path => { if (pending[path]) return; pending[path] = requestAnimationFrame(() => { pending[path] = null; run(path); }); };
@@ -49,14 +55,29 @@ function select(path, focus) {
     if (on && focus) tab.focus();
   }
   if (path === 'create' && !results.create) run('create'); else render(results[path] ?? null);
+  save();
 }
 for (const p of PATHS) {
   $(`tab-${p}`).addEventListener('click', () => select(p));
-  $(`tab-${p}`).addEventListener('keydown', e => { const i = PATHS.indexOf(p) + (e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0); if (i !== PATHS.indexOf(p)) { e.preventDefault(); select(PATHS[(i + 3) % 3], true); } });
+  $(`tab-${p}`).addEventListener('keydown', e => { const i = PATHS.indexOf(p) + (e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0); if (i !== PATHS.indexOf(p)) { e.preventDefault(); select(PATHS[(i + PATHS.length) % PATHS.length], true); } });
 }
 
 // ---- describe
-$('input').addEventListener('input', () => schedule('describe'));
+$('input').addEventListener('input', () => { if (!$('input').value.trim()) setTemplate(null); schedule('describe'); });
+$('paste-input').addEventListener('input', () => schedule('paste'));
+
+// ---- templates: an industry starting point, loaded into "Describe it" for the company to edit
+function setTemplate(id) {
+  tplId = id; const t = id ? template(id) : null, note = $('template-note');
+  note.hidden = !t; note.textContent = t ? `Template: ${t.title} (version ${t.version}). ${t.edit}` : '';
+}
+$('template-list').replaceChildren(...TEMPLATES.map(t => {
+  const b = el('button', { type: 'button', className: 'primary', textContent: 'Use this template' });
+  b.addEventListener('click', () => {
+    select('describe'); $('input').value = t.text; answers.describe = {}; setTemplate(t.id); run('describe'); $('input').focus();
+  });
+  return el('div', { className: 'card' }, el('h3', { textContent: t.title }), el('span', { className: 'meta', textContent: `${t.industry} · ${t.claimType}` }), el('p', { textContent: t.summary }), b);
+}));
 $('example').addEventListener('change', e => { if (e.target.value) { $('input').value = e.target.value; answers.describe = {}; run('describe'); } });
 
 // ---- files: drop anywhere on the page, or choose one
@@ -168,10 +189,14 @@ function render(r) {
   $('status').textContent = has ? (r.input?.path === 'create' && r.status === 'rejected' && !r.policy ? 'Choose at least one rule above to build a policy.' : STATUS[r.status]) : '';
   $('status').dataset.status = has ? r.status : '';
   const rows = $('statements'); rows.replaceChildren();
-  for (const s of r?.statements ?? []) rows.append(el('tr', {}, el('td', { textContent: s.statement }), el('td', { textContent: s.outcome.replace('_', ' ') }), el('td', { textContent: s.rules.join('\n') || '—' })));
+  for (const s of r?.statements ?? []) {
+    const became = s.rules.length ? el('td', {}, ...s.rules.map(x => el('span', { className: 'rule', textContent: explainRule(x) }))) : el('td', { textContent: s.outcome === 'not_compiled' ? 'No checkable rule: not a price, an exact phrase or an action that needs a record.' : '—' });
+    const o = el('td', { textContent: outcomeText(s.outcome) }); o.dataset.outcome = s.outcome;
+    rows.append(el('tr', {}, el('td', { textContent: s.statement }), o, became));
+  }
   $('statements-block').hidden = !(r?.statements?.length);
   const qs = $('questions'); qs.replaceChildren();
-  const path = !r || r.input?.path === 'create' ? null : r.input?.path === 'describe' ? 'describe' : 'file';
+  const path = !r || r.input?.path === 'create' ? null : ['describe', 'paste'].includes(r.input?.path) ? r.input.path : 'file';
   for (const q of path ? r.questions ?? [] : []) {
     const field = q.options.length ? el('select', {}, el('option', { value: '', textContent: 'Choose…' }), ...q.options.map(o => el('option', { value: o, textContent: o })))
       : el('input', { type: 'text', placeholder: 'phrase one, phrase two' });
@@ -187,7 +212,7 @@ function render(r) {
   $('context').replaceChildren(...context.map(f => el('li', { textContent: f.statement })));
   $('context-block').hidden = !context.length;
   if (isDoc && r.policy && !flags.length && !r.questions.length)
-    $('status').dataset.status = 'compiled', $('status').textContent = `Compiled. The policy is valid and every rule fired on its example reply. ${context.length} line${context.length === 1 ? '' : 's'} in the file had no checkable rule; they are listed below.`;
+    $('status').dataset.status = 'compiled', $('status').textContent = `Compiled. The policy is valid and every rule fired on its example reply. ${context.length} line${context.length === 1 ? '' : 's'} in the ${r.input.path === 'paste' ? 'document' : 'file'} had no checkable rule; they are listed below.`;
   const v = r?.validation;
   $('validation').textContent = v ? `validate_policy: ${v.validatePolicy.valid ? 'valid' : 'invalid'}, ${v.validatePolicy.errors.length} errors, ${v.validatePolicy.warnings.length} warnings. Schema policy.v1: ${v.schema.valid ? 'valid' : 'invalid'}. Example replies: ${v.examples.filter(e => e.ok).length} of ${v.examples.length} gave the expected result.` : '';
   $('examples').replaceChildren(...(v?.examples ?? []).map(e => el('li', { textContent: `${e.ok ? '✓' : '✗'} "${e.reply}"${e.record ? ' (with the operation DONE in the record)' : ''}: expected ${e.expect === 'pass' ? 'no findings' : e.rule}, got ${e.got.length ? e.got.join(', ') : 'no findings'}` })));
@@ -201,7 +226,8 @@ function render(r) {
   $('live-text').textContent = !has ? '' : policy ? `Valid policy, ${count(policy)} rule${count(policy) === 1 ? '' : 's'}. validate_policy: ${v.validatePolicy.errors.length} errors, ${v.validatePolicy.warnings.length} warnings.${r.questions.length ? ` ${r.questions.length} open question${r.questions.length === 1 ? '' : 's'}.` : ''}` : $('status').textContent;
   $('live-workspace').hidden = !policy; $('live-see').hidden = !policy;
   $('live-workspace').href = $('workspace-link').href;
-  if (r?.input?.read) {
+  drawTry(r);
+  if (r?.input?.read && r.input.path !== 'paste') {
     const i = r.input, st = i.stats;
     const parts = [i.name, `${i.kind === 'pdf' ? `PDF, ${i.pages} page${i.pages === 1 ? '' : 's'}${i.pagesRead < i.pages ? ` (first ${i.pagesRead} read)` : ''}` : i.kind === 'docx' ? 'Word (.docx)' : i.kind === 'markdown' ? 'Markdown' : i.kind === 'json' ? 'JSON' : 'plain text'}`];
     if (i.read === 'policy draft') parts.push('read as a policy draft');
@@ -210,6 +236,73 @@ function render(r) {
     $('file-text').textContent = i.read === 'policy draft' ? JSON.stringify(doc?.draft ?? null, null, 2) : i.statementsText;
   }
 }
+// ---- try a reply against the policy on screen
+let tryPolicy = null;
+function drawTry(r) {
+  tryPolicy = r?.policy ?? null;
+  $('try-block').hidden = !tryPolicy;
+  if (!tryPolicy) return;
+  const ops = [...new Set(Object.values(tryPolicy.actions ?? {}))], rec = $('try-record'), was = new Set([...rec.querySelectorAll('input:checked')].map(i => i.value));
+  rec.replaceChildren(...ops.map(op => { const c = el('input', { type: 'checkbox', value: op, checked: was.has(op) }); c.addEventListener('change', checkTry);
+    return el('label', {}, c, el('span', { textContent: `${op} is done in the record` })); }));
+  const t = r.input?.path === 'describe' && tplId ? template(tplId) : null;
+  const samples = t ? t.samples.filter(x => !x.record).map(x => x.reply) : (r.validation?.examples ?? []).filter(e => e.expect !== 'pass' && !e.record).map(e => e.reply).slice(0, 3);
+  $('try-samples').replaceChildren(...(samples.length ? [el('span', { className: 'small', textContent: 'Try:' })] : []), ...samples.map(x => {
+    const b = el('button', { type: 'button', className: 'link', textContent: x.length > 48 ? x.slice(0, 46) + '…' : x }); b.title = x;
+    b.addEventListener('click', () => { $('try-reply').value = x; checkTry(); }); return b; }));
+  checkTry();
+}
+function checkTry() {
+  const reply = $('try-reply').value.trim(), sum = $('try-summary'), out = $('try-findings');
+  if (!tryPolicy || !reply) { sum.textContent = ''; delete sum.dataset.pass; out.replaceChildren(); return; }
+  const done = [...$('try-record').querySelectorAll('input:checked')].map(i => ({ operation: i.value, status: 'DONE' }));
+  const t = tryReply(tryPolicy, reply, deps.runCheck, done.length ? { effects: done } : undefined);
+  sum.textContent = t.summary; sum.dataset.pass = String(t.pass);
+  out.replaceChildren(...t.findings.map(f => el('li', { textContent: f.sentence })));
+}
+$('try-reply').addEventListener('input', checkTry);
+
+// ---- the work in progress, kept in this browser only
+const SAVE = 'curbi.compile.v1';
+let restoring = false;
+function save() {
+  if (restoring) return;
+  const state = { v: 1, active, describe: $('input').value, paste: $('paste-input').value, template: tplId, answers, builder: bstate, try: $('try-reply').value, doc: doc && JSON.stringify(doc).length < 1500000 ? { doc, docPath } : null };
+  try { localStorage.setItem(SAVE, JSON.stringify(state)); } catch {}
+}
+$('try-reply').addEventListener('change', save);
+async function restore() {
+  let st = null;
+  try { st = JSON.parse(localStorage.getItem(SAVE) || 'null'); } catch {}
+  if (!st || st.v !== 1) return;
+  restoring = true;
+  try {
+    $('input').value = st.describe ?? ''; $('paste-input').value = st.paste ?? ''; $('try-reply').value = st.try ?? '';
+    if (st.template && template(st.template)) setTemplate(st.template);
+    for (const k of ['describe', 'paste', 'file']) if (st.answers?.[k]) answers[k] = st.answers[k];
+    const b = st.builder;
+    if (b) {
+      bstate.name = b.name ?? ''; $('b-name').value = bstate.name; bstate.competitors = b.competitors ?? ''; $('b-competitors').value = bstate.competitors;
+      bstate.unlistedPrices = !!b.unlistedPrices; $('b-unlisted').checked = bstate.unlistedPrices;
+      for (const k of ['prices', 'discounts', 'phrases']) if (Array.isArray(b[k]) && b[k].length) bstate[k] = b[k];
+      drawPrices(); drawDiscounts(); drawPhrases();
+      const tick = id => { const c = document.getElementById(id); if (c && !c.checked) c.click(); };
+      for (const t of b.topics ?? []) tick(`topic-${t}`);
+      for (const n of b.compliance ?? []) tick(`compliance-${n.replace(/\W+/g, '-')}`);
+      for (const ph of b.availability ?? []) tick(`availability-${ph.replace(/\W+/g, '-')}`);
+      for (const [verb, op] of Object.entries(b.actions ?? {})) { tick(`action-${verb}`); const o = document.getElementById(`action-${verb}`)?.parentElement?.querySelector('.op'); if (o) { o.value = op; bstate.actions[verb] = op; } }
+    }
+    if (st.doc?.doc) { doc = st.doc.doc; docPath = st.doc.docPath ?? 'upload'; $('file-info').hidden = false; }
+    await Promise.all(['describe', 'paste', 'file', 'create'].map(run));
+  } finally { restoring = false; }
+  select(PATHS.includes(st.active) ? st.active : 'describe');
+}
+function clearWork() {
+  try { localStorage.removeItem(SAVE); } catch {}
+  location.reload();
+}
+$('clear-work')?.addEventListener('click', clearWork);
+
 function download() {
   const a = el('a', { href: URL.createObjectURL(new Blob([$('policy').textContent + '\n'], { type: 'application/json' })), download: 'policy.json' });
   document.body.append(a); a.click(); a.remove();
@@ -219,3 +312,4 @@ $('download').addEventListener('click', download);
 $('next').replaceChildren(...NEXT_STEPS.map(n => el('li', {}, el('strong', { textContent: n.label }), el('span', { textContent: ` ${n.text}` }),
   ...(n.command ? [el('pre', { textContent: n.command })] : []), el('div', {}, el('a', { href: n.url, textContent: n.url, rel: 'noopener', target: '_blank' })))));
 $('version').textContent = `${COMPILER} ${COMPILER_VERSION}`;
+restore();

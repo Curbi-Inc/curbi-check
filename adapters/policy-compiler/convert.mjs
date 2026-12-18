@@ -5,7 +5,7 @@
 // shape. Deterministic: the result depends only on the input. No model, no network.
 import { compile, compileDescription, compileDraft } from './compiler.mjs';
 import { checkCompiled } from './validate.mjs';
-import { cleanTypography, linesToStatements } from './document.mjs';
+import { cleanTypography, linesToStatements, textToLines } from './document.mjs';
 import { readFile } from './extract.mjs';
 import { draftFromState } from './builder.mjs';
 
@@ -23,6 +23,12 @@ export async function convertDocument(doc, { runCheck, schema, answers, path = '
   const st = linesToStatements(doc.lines);
   const r = compileDescription(st.text, { answers, name: st.title ?? undefined });
   return { ...(await checkCompiled(r, { runCheck, schema })), input: { ...info, read: 'document', title: st.title, headings: st.headings, statementsText: st.text, stats: st.stats } };
+}
+
+// A pasted document (headings, bullets, tables as plain text or Markdown): read like an uploaded text file.
+export async function convertPasted(text, opts = {}) {
+  const t = cleanTypography(String(text ?? ''));
+  return convertDocument({ kind: 'pasted', name: 'Pasted document', size: t.length, sha256: null, lines: textToLines(t, { markdown: true }) }, { ...opts, path: 'paste' });
 }
 
 // A file's bytes -> result. path records how it arrived ('drop' or 'upload'); the conversion is the same.
