@@ -252,46 +252,6 @@
       "transform": "New MIT framework integration and tests; self-contained registry package; first-party attribution comment cleanup"
     },
     {
-      "publicPath": "packages/langchain/LICENSE",
-      "publicSha256": "7f739e2355c67333c7344b6827de7e314e06c028b9a13c8364edc7621774d58a",
-      "transform": "New MIT framework integration and tests; self-contained registry package"
-    },
-    {
-      "publicPath": "packages/langchain/README.md",
-      "publicSha256": "af6cb28a3cb6d18d75b8e4bf410bd888b353e49135597f3b2727da5bcedc6993",
-      "transform": "New MIT framework integration and tests; self-contained registry package"
-    },
-    {
-      "publicPath": "packages/langchain/pyproject.toml",
-      "publicSha256": "65f3bef6a3a764b51769ef27256e8e8b341a7e165fc1dda52e756317e46b228f",
-      "transform": "New MIT framework integration and tests; self-contained registry package"
-    },
-    {
-      "publicPath": "packages/langchain/requirements-test.txt",
-      "publicSha256": "9778e1406b49976698969150e551d8791866b5d2ee716eae8757813f4a09aa33",
-      "transform": "New MIT framework integration and tests; self-contained registry package"
-    },
-    {
-      "publicPath": "packages/langchain/src/curbi_langchain/__init__.py",
-      "publicSha256": "73c2b7dd0d4b5650ee7322e9d89744c63cb479d392f4e178662bd42c585e2cdb",
-      "transform": "New MIT framework integration and tests; self-contained registry package"
-    },
-    {
-      "publicPath": "packages/langchain/src/curbi_langchain/_check.py",
-      "publicSha256": "269013d747eac524cfd3830f1636639e0e51f21fe6bd55e7dc0b654bbdd4e9c6",
-      "transform": "New MIT framework integration and tests; self-contained registry package"
-    },
-    {
-      "publicPath": "packages/langchain/tests/test_langchain_framework.py",
-      "publicSha256": "295bbcb9ed798ac8bfcfbb1ee7235d49492acc186288962328348e4e711e64d5",
-      "transform": "New MIT framework integration and tests; self-contained registry package"
-    },
-    {
-      "publicPath": "packages/langchain/tests/test_transport_langchain.py",
-      "publicSha256": "269560cfe1893cda1f4452744338213fc01032a6a66f00456db12a309dfb4f2c",
-      "transform": "New MIT framework integration and tests; self-contained registry package"
-    },
-    {
       "publicPath": "packages/llamaindex/LICENSE",
       "publicSha256": "7f739e2355c67333c7344b6827de7e314e06c028b9a13c8364edc7621774d58a",
       "transform": "New MIT framework integration and tests; self-contained registry package"
