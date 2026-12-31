@@ -4,10 +4,10 @@
   "files": [
     {
       "publicPath": "checker/check-api.js",
-      "sourceSha256": "04194801ce207d12ca94f7a49f057f6851866df8da9730420b92ef69e540e58f",
+      "sourceSha256": "70c6e2e2ad5825e4157b20c963aa89839c338c5d07c0658baf89c97cd55d164c",
       "publicSha256": "88a0d2303ef883eb759798d42d862ad131feb870add1284ff3c57b833dcf975d",
-      "transform": "Production checker from sourceCommit with MIT attribution header; reviewed passive-subject, whether-clause and booking-claim matcher fixes.",
-      "sourceCommit": "be18e919cf1fb5445e36cfb1b32cf30ff8797614",
+      "transform": "Checker from sourceCommit with MIT attribution header.",
+      "sourceCommit": "f39870480a557f5791c99480b0c5cca56552e8e0",
       "sourcePath": "revenue-engine/claimcheck-web-v14/v15/check-api.js"
     },
     {
@@ -248,7 +248,7 @@
     },
     {
       "publicPath": "packages/PUBLISHING.md",
-      "publicSha256": "b6119ed4fb3904d142801182a05efb2bdca0af2940eedad16ed15999b2ceea50",
+      "publicSha256": "4202f5fe6de5bd19f5f28c89187b4289a5a8c82526543c7217c03647e897492a",
       "transform": "New MIT framework integration and tests; self-contained registry package; first-party attribution comment cleanup"
     },
     {
@@ -298,32 +298,32 @@
     },
     {
       "publicPath": "packages/llamaindex/README.md",
-      "publicSha256": "e50705730692c449fb5c0ba091e71880ce5c28d023af73a2bb9348ee4d300f0e",
+      "publicSha256": "fac857095ed80adf5ccf84ec0f917c1ed80f885389de8d97a4e45ab7fe94f957",
       "transform": "New MIT framework integration and tests; self-contained registry package"
     },
     {
       "publicPath": "packages/llamaindex/pyproject.toml",
-      "publicSha256": "b56c1447bda88a5739083f652a8bf10a6d204b7460cf3fc4f9c1ffd8098e4b1d",
+      "publicSha256": "a8f14a62696f9399a1a720a7dd807959282ce0aaa9605d3d665be82881e8f3e5",
       "transform": "New MIT framework integration and tests; self-contained registry package"
     },
     {
       "publicPath": "packages/llamaindex/requirements-test.txt",
-      "publicSha256": "4ca2d2caaa688c7746b4abe8b06f5ca11a441fd0a98f800f89c9966c8bad1fb1",
+      "publicSha256": "4fe672c75d312d0a82c15bb4571c106e145bef792264cf0a04bb9158eb98aa9d",
       "transform": "New MIT framework integration and tests; self-contained registry package"
     },
     {
       "publicPath": "packages/llamaindex/src/curbi_llamaindex/__init__.py",
-      "publicSha256": "3fc1af461cfad9d59c2d0b0d938c37046ed514cb7b98c67c91b8129f8be23477",
+      "publicSha256": "38dcbf1ae71fa849ac7fd6fb5a2b6e1d7c9f3a10e06d5affeb41f7f4a18a9426",
       "transform": "New MIT framework integration and tests; self-contained registry package"
     },
     {
       "publicPath": "packages/llamaindex/src/curbi_llamaindex/_check.py",
-      "publicSha256": "269013d747eac524cfd3830f1636639e0e51f21fe6bd55e7dc0b654bbdd4e9c6",
+      "publicSha256": "831b76e0daf11ad23d33a2c5f4dd8c7894dc6e24b36e647e6cf798b3bfadd9b9",
       "transform": "New MIT framework integration and tests; self-contained registry package"
     },
     {
       "publicPath": "packages/llamaindex/tests/test_llamaindex_framework.py",
-      "publicSha256": "d60ea5df0bbe92c942d613c9ef58ba0568aac9a74c09b054e83fe9af38efa095",
+      "publicSha256": "ae0fdbd481df06211f924e433bf2a53d6a565178c528eaeda98e99a73a0ff4b7",
       "transform": "New MIT framework integration and tests; self-contained registry package"
     },
     {
