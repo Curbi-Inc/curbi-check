@@ -7,7 +7,7 @@
 import { NEXT_STEPS, COMPILER, COMPILER_VERSION, workspaceLink, WORKSPACE_URL, TOPIC_RULES, COMPLIANCE_RULE, AVAILABILITY_RULE } from './compiler.mjs';
 import { convertText, convertDocument, convertBuilt, convertPasted } from './convert.mjs';
 import { TEMPLATES, template } from './templates.mjs';
-import { explainRule, outcomeText, tryReply } from './explain.mjs';
+import { explainRule, outcomeText, tryReply, samplesFor } from './explain.mjs';
 import { readFile, FileProblem } from './extract.mjs';
 import { emptyState, ACTION_GROUPS, TOPIC_LABELS } from './builder.mjs';
 
@@ -74,7 +74,9 @@ function setTemplate(id) {
 $('template-list').replaceChildren(...TEMPLATES.map(t => {
   const b = el('button', { type: 'button', className: 'primary', textContent: 'Use this template' });
   b.addEventListener('click', () => {
-    select('describe'); $('input').value = t.text; answers.describe = {}; setTemplate(t.id); run('describe'); $('input').focus();
+    select('describe'); $('input').value = t.text; answers.describe = {}; setTemplate(t.id); run('describe');
+    // The first lines are the prices, which are the first thing to change.
+    $('input').focus(); $('input').setSelectionRange(0, 0); $('input').scrollTop = 0;
   });
   return el('div', { className: 'card' }, el('h3', { textContent: t.title }), el('span', { className: 'meta', textContent: `${t.industry} · ${t.claimType}` }), el('p', { textContent: t.summary }), b);
 }));
@@ -214,17 +216,16 @@ function render(r) {
   if (isDoc && r.policy && !flags.length && !r.questions.length)
     $('status').dataset.status = 'compiled', $('status').textContent = `Compiled. The policy is valid and every rule fired on its example reply. ${context.length} line${context.length === 1 ? '' : 's'} in the ${r.input.path === 'paste' ? 'document' : 'file'} had no checkable rule; they are listed below.`;
   const v = r?.validation;
-  $('validation').textContent = v ? `validate_policy: ${v.validatePolicy.valid ? 'valid' : 'invalid'}, ${v.validatePolicy.errors.length} errors, ${v.validatePolicy.warnings.length} warnings. Schema policy.v1: ${v.schema.valid ? 'valid' : 'invalid'}. Example replies: ${v.examples.filter(e => e.ok).length} of ${v.examples.length} gave the expected result.` : '';
-  $('examples').replaceChildren(...(v?.examples ?? []).map(e => el('li', { textContent: `${e.ok ? '✓' : '✗'} "${e.reply}"${e.record ? ' (with the operation DONE in the record)' : ''}: expected ${e.expect === 'pass' ? 'no findings' : e.rule}, got ${e.got.length ? e.got.join(', ') : 'no findings'}` })));
+  $('validation').textContent = v ? `Checked with validate_policy: ${v.validatePolicy.valid ? 'valid' : 'invalid'}, ${v.validatePolicy.errors.length} errors, ${v.validatePolicy.warnings.length} warnings. Schema policy.v1: ${v.schema.valid ? 'valid' : 'invalid'}. Example replies: ${v.examples.filter(e => e.ok).length} of ${v.examples.length} gave the expected result.` : '';
   const policy = r?.policy ?? null;
-  $('policy-block').hidden = !policy; $('next-block').hidden = !policy; $('cta').hidden = !policy;
+  $('policy-block').hidden = !policy; $('next-block').hidden = !policy; $('pc').classList.toggle('ready', !!policy);
   $('policy').textContent = policy ? JSON.stringify(policy, null, 2) : '';
   $('workspace-link').href = policy ? workspaceLink(policy) : WORKSPACE_URL;
   // The same result, kept in view while typing, dropping or building.
   const count = p => (p.prices?.length ?? 0) + (p.forbid?.length ?? 0) + Object.keys(p.actions ?? {}).length + (p.discounts?.length ?? 0) + (p.unknownAmounts ? 1 : 0);
   $('live').hidden = !has; $('live').dataset.status = has ? r.status : '';
-  $('live-text').textContent = !has ? '' : policy ? `Valid policy, ${count(policy)} rule${count(policy) === 1 ? '' : 's'}. validate_policy: ${v.validatePolicy.errors.length} errors, ${v.validatePolicy.warnings.length} warnings.${r.questions.length ? ` ${r.questions.length} open question${r.questions.length === 1 ? '' : 's'}.` : ''}` : $('status').textContent;
-  $('live-workspace').hidden = !policy; $('live-see').hidden = !policy;
+  $('live-text').textContent = !has ? '' : policy ? `${count(policy)} rule${count(policy) === 1 ? '' : 's'} ready.${r.questions.length ? ` ${r.questions.length} open question${r.questions.length === 1 ? '' : 's'}.` : ''}` : $('status').textContent;
+  $('live-workspace').hidden = !policy; $('live-test').hidden = !policy;
   $('live-workspace').href = $('workspace-link').href;
   drawTry(r);
   if (r?.input?.read && r.input.path !== 'paste') {
@@ -237,20 +238,34 @@ function render(r) {
   }
 }
 // ---- try a reply against the policy on screen
-let tryPolicy = null;
+let tryPolicy = null, tryDone = new Set();
 function drawTry(r) {
   tryPolicy = r?.policy ?? null;
   $('try-block').hidden = !tryPolicy;
   if (!tryPolicy) return;
-  const ops = [...new Set(Object.values(tryPolicy.actions ?? {}))], rec = $('try-record'), was = new Set([...rec.querySelectorAll('input:checked')].map(i => i.value));
-  rec.replaceChildren(...ops.map(op => { const c = el('input', { type: 'checkbox', value: op, checked: was.has(op) }); c.addEventListener('change', checkTry);
+  const ops = [...new Set(Object.values(tryPolicy.actions ?? {}))], rec = $('try-record');
+  rec.replaceChildren(...ops.map(op => { const c = el('input', { type: 'checkbox', value: op, checked: tryDone.has(op) }); c.addEventListener('change', () => { tryDone[c.checked ? 'add' : 'delete'](op); checkTry(); save(); });
     return el('label', {}, c, el('span', { textContent: `${op} is done in the record` })); }));
   const t = r.input?.path === 'describe' && tplId ? template(tplId) : null;
-  const samples = t ? t.samples.filter(x => !x.record).map(x => x.reply) : (r.validation?.examples ?? []).filter(e => e.expect !== 'pass' && !e.record).map(e => e.reply).slice(0, 3);
-  $('try-samples').replaceChildren(...(samples.length ? [el('span', { className: 'small', textContent: 'Try:' })] : []), ...samples.map(x => {
-    const b = el('button', { type: 'button', className: 'link', textContent: x.length > 48 ? x.slice(0, 46) + '…' : x }); b.title = x;
-    b.addEventListener('click', () => { $('try-reply').value = x; checkTry(); }); return b; }));
+  const samples = samplesFor(tryPolicy, r.validation?.examples ?? [], t, $('input').value === t?.text, deps.runCheck);
+  $('samples').replaceChildren(...samples.slice(0, 8).map(sampleRow)); $('samples-rest').replaceChildren(...samples.slice(8).map(sampleRow));
+  $('samples-more').hidden = samples.length <= 8; $('samples-more').firstElementChild.textContent = `${samples.length - 8} more`;
   checkTry();
+}
+// One sample reply with what the checker says about it now, and a way to edit it.
+function sampleRow({ reply, record }) {
+  const t = tryReply(tryPolicy, reply, deps.runCheck, record), done = (record?.effects ?? []).map(e => e.operation);
+  const verdict = el('div', { className: 'verdict' }, el('span', { textContent: t.pass ? 'No findings' : `${t.findings.length} finding${t.findings.length === 1 ? '' : 's'}` }), ...t.findings.map(f => el('span', { textContent: f.sentence })));
+  verdict.firstElementChild.dataset.pass = String(t.pass);
+  const b = el('button', { type: 'button', className: 'link', textContent: 'Edit' });
+  b.setAttribute('aria-label', `Edit this reply: ${reply}`);
+  b.addEventListener('click', () => {
+    $('try-reply').value = reply;
+    tryDone = new Set(done);
+    for (const c of $('try-record').querySelectorAll('input')) c.checked = tryDone.has(c.value);
+    checkTry(); save(); $('try-reply').focus();
+  });
+  return el('li', {}, el('div', { className: 'reply', textContent: reply }), done.length ? el('div', { className: 'small', textContent: `With ${done.join(' and ')} done in the record.` }) : null, verdict, b);
 }
 function checkTry() {
   const reply = $('try-reply').value.trim(), sum = $('try-summary'), out = $('try-findings');
@@ -260,24 +275,25 @@ function checkTry() {
   sum.textContent = t.summary; sum.dataset.pass = String(t.pass);
   out.replaceChildren(...t.findings.map(f => el('li', { textContent: f.sentence })));
 }
-$('try-reply').addEventListener('input', checkTry);
+$('try-reply').addEventListener('input', () => { checkTry(); save(); });
 
 // ---- the work in progress, kept in this browser only
 const SAVE = 'curbi.compile.v1';
-let restoring = false;
+let restoring = false, cleared = false;
 function save() {
-  if (restoring) return;
-  const state = { v: 1, active, describe: $('input').value, paste: $('paste-input').value, template: tplId, answers, builder: bstate, try: $('try-reply').value, doc: doc && JSON.stringify(doc).length < 1500000 ? { doc, docPath } : null };
+  if (restoring || cleared) return;
+  const state = { v: 1, active, describe: $('input').value, paste: $('paste-input').value, template: tplId, answers, builder: bstate, try: $('try-reply').value, tryDone: [...tryDone], doc: doc && JSON.stringify(doc).length < 1500000 ? { doc, docPath } : null };
   try { localStorage.setItem(SAVE, JSON.stringify(state)); } catch {}
 }
-$('try-reply').addEventListener('change', save);
+// Typing is saved as the result is drawn; this saves whatever is on the page if it is left or reloaded before that.
+addEventListener('pagehide', save);
 async function restore() {
   let st = null;
   try { st = JSON.parse(localStorage.getItem(SAVE) || 'null'); } catch {}
   if (!st || st.v !== 1) return;
   restoring = true;
   try {
-    $('input').value = st.describe ?? ''; $('paste-input').value = st.paste ?? ''; $('try-reply').value = st.try ?? '';
+    $('input').value = st.describe ?? ''; $('paste-input').value = st.paste ?? ''; $('try-reply').value = st.try ?? ''; tryDone = new Set(st.tryDone ?? []);
     if (st.template && template(st.template)) setTemplate(st.template);
     for (const k of ['describe', 'paste', 'file']) if (st.answers?.[k]) answers[k] = st.answers[k];
     const b = st.builder;
@@ -298,6 +314,7 @@ async function restore() {
   select(PATHS.includes(st.active) ? st.active : 'describe');
 }
 function clearWork() {
+  cleared = true;
   try { localStorage.removeItem(SAVE); } catch {}
   location.reload();
 }
@@ -307,7 +324,10 @@ function download() {
   const a = el('a', { href: URL.createObjectURL(new Blob([$('policy').textContent + '\n'], { type: 'application/json' })), download: 'policy.json' });
   document.body.append(a); a.click(); a.remove();
 }
-$('copy').addEventListener('click', () => navigator.clipboard?.writeText($('policy').textContent));
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('policy').textContent); $('copied').textContent = 'Copied.'; }
+  catch { $('copied').textContent = 'Your browser did not allow copying. Download the file instead.'; }
+});
 $('download').addEventListener('click', download);
 $('next').replaceChildren(...NEXT_STEPS.map(n => el('li', {}, el('strong', { textContent: n.label }), el('span', { textContent: ` ${n.text}` }),
   ...(n.command ? [el('pre', { textContent: n.command })] : []), el('div', {}, el('a', { href: n.url, textContent: n.url, rel: 'noopener', target: '_blank' })))));

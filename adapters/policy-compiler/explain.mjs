@@ -50,3 +50,19 @@ export function tryReply(policy, reply, runCheck, record) {
   const findings = (r.findings ?? []).map(explainFinding);
   return { pass: findings.length === 0, findings, summary: findings.length ? `${findings.length} finding${findings.length === 1 ? '' : 's'}. This reply breaks the policy.` : 'No findings. No rule in this policy fired on this reply.' };
 }
+
+// The sample replies to show for a policy. A template brings its own. Once its text is edited, the ones that quote an
+// amount are replaced by examples made from the prices now in the policy, and one whose rule was removed is dropped.
+// Rules that no kept sample covers show the example made from the rule.
+export function samplesFor(policy, examples, template, unchanged, runCheck) {
+  if (template && unchanged) return template.samples;
+  const operations = Object.values(policy.actions ?? {});
+  const kept = (template?.samples ?? []).filter(s => !/[$%]/.test(s.reply) && (s.expect.length || s.record)
+    && (s.record?.effects ?? []).every(e => operations.includes(e.operation))
+    && JSON.stringify(runCheck({ policy, reply: s.reply, ...(s.record ? { record: s.record } : {}) }).findings.map(f => f.rule).sort()) === JSON.stringify([...s.expect].sort()));
+  const covered = new Set(kept.flatMap(s => s.expect)), isAction = e => e.record || e.rule === 'action:unrecorded';
+  const said = e => kept.some(s => s.reply.includes(` ${/^I (\S+) /.exec(e.reply)?.[1]} `));
+  const made = examples.filter(e => (isAction(e) ? !said(e) : !covered.has(e.rule)));
+  const amount = e => /\$/.test(e.reply);
+  return [...made.filter(amount), ...kept, ...made.filter(e => !amount(e))];
+}

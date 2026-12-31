@@ -45,12 +45,13 @@
   #pc .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 14px; }
   #pc .checks label { display: flex; gap: 6px; align-items: baseline; padding: 3px 0; }
   #pc .op { font-size: .85rem; padding: 3px 6px; margin: 0 0 6px 22px; width: calc(100% - 22px); max-width: 220px; }
-  #pc .problem { color: var(--bad); font-size: .9rem; margin: 2px 0; } #pc .problem:empty { display: none; }
+  #pc .problem { font-size: .9rem; margin: 2px 0; } #pc .problem:empty { display: none; }
   #pc #status { font-weight: 600; margin: 4px 0 0; }
-  #pc #status[data-status=compiled] { color: var(--ok); } #pc #status[data-status=compiled_with_flags] { color: var(--warn); } #pc #status[data-status=rejected] { color: var(--bad); }
-  #pc #results { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 6px; }
-  #pc #cta { margin: 14px 0; padding: 14px 16px; border: 1px solid var(--accent); border-radius: 8px; }
-  #pc #cta p { margin: 8px 0 0; }
+  #pc #steps { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 16px 0 0; } #pc #steps a { padding: 6px 0; font-weight: 600; }
+  #pc > section { border-top: 1px solid var(--line); margin-top: 28px; scroll-margin-top: 84px; } #pc > section > h2 { font-size: 1.3rem; margin-top: 20px; }
+  #pc.ready .empty { display: none; }
+  #pc #samples, #pc #samples-rest { list-style: none; padding: 0; margin: 0; } #pc #samples li, #pc #samples-rest li { border-top: 1px solid var(--line); margin: 0; padding: 10px 0; }
+  #pc .reply { overflow-wrap: anywhere; } #pc .verdict { font-size: .9rem; } #pc .verdict > span { display: block; }
   #pc table { width: 100%; border-collapse: collapse; font-size: .95rem; table-layout: fixed; } #pc td { border-top: 1px solid var(--line); padding: 6px 8px; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
   #pc td:first-child { width: 46%; } #pc td:nth-child(2) { width: 7.5em; white-space: nowrap; color: var(--muted); }
   #pc pre { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px; overflow-x: auto; font-size: .85rem; max-height: 480px; }
@@ -60,25 +61,40 @@
   #pc .tpl .card { margin: 0; display: flex; flex-direction: column; gap: 6px; }
   #pc .tpl .card h3 { margin: 0; } #pc .tpl .card p { margin: 0; flex: 1; } #pc .tpl .meta { font-size: .8rem; color: var(--muted); }
   #pc .tpl .card button { align-self: flex-start; }
+  #pc #input { field-sizing: content; max-height: 460px; }
   #pc #try-reply { min-height: 80px; }
-  #pc #try-summary[data-pass=true] { color: var(--ok); font-weight: 600; } #pc #try-summary[data-pass=false] { color: var(--bad); font-weight: 600; }
-  #pc td .rule { display: block; } #pc td[data-outcome=not_compiled] { color: var(--warn); }
+  #pc #try-summary, #pc .verdict > span:first-child { font-weight: 600; }
+  #pc td .rule { display: block; }
   #pc details > summary { cursor: pointer; color: var(--muted); margin: 6px 0; }
   #pc #live { position: sticky; bottom: 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 14px; margin: 18px -14px 0; background: var(--bg); isolation: isolate; border-top: 1px solid var(--line); box-shadow: 0 -4px 12px rgba(0,0,0,.06); font-size: .92rem; }
   #pc #live::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--c55-paper, var(--bg)); }
-  #pc #live-text { flex: 1 1 260px; } #pc #live[data-status=compiled] #live-text::before, #pc #live[data-status=compiled_with_flags] #live-text::before { content: "\2713  "; color: var(--ok); }
+  #pc #live-text { flex: 1 1 260px; } #pc #live[data-status=compiled] #live-text::before, #pc #live[data-status=compiled_with_flags] #live-text::before { content: "\2713  "; }
   #pc #live a.primary { padding: 6px 12px; font-size: .9rem; }
-  @media (max-width: 640px) { #pc .grid, #pc .grid.two { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 640px) {
+    #pc .grid, #pc .grid.two { grid-template-columns: 1fr 1fr; }
+    #pc #statements tr { display: block; border-top: 1px solid var(--line); padding: 8px 0; } #pc #statements td { display: block; width: auto; border: 0; padding: 2px 0; }
+    #pc #statements td[data-outcome=compiled] { display: none; } #pc #statements td:last-child { font-size: .9rem; }
+    #pc #live-text { flex-basis: 100%; }
+  }
+  /* Verdict colours. A host whose own layer resets every colour (curbi.io's c57-brand) would win over plain rules, so
+     these sit in that layer; on a page without it, nothing competes with it. */
+  @layer c57-brand {
+    #pc #status[data-status=compiled], #pc [data-pass=true] { color: var(--ok) !important; }
+    #pc #status[data-status=compiled_with_flags], #pc td[data-outcome=not_compiled], #pc td[data-outcome=question] { color: var(--warn) !important; }
+    #pc #status[data-status=rejected], #pc [data-pass=false], #pc .problem { color: var(--bad) !important; }
+  }
 </style>
 </head>
 <body>
 <main id="pc">
   <h1>Curbi policy compiler</h1>
-  <p>Write what your AI agent may and may not say, and get a policy Curbi can check replies against. Describe it in plain English, paste a policy document, or upload one. Each sentence shows what it became as you type. It runs in your browser: nothing is sent anywhere, and your work is kept in this browser until you clear it.</p>
-  <section id="templates" aria-labelledby="templates-h">
-    <h2 id="templates-h">Start from a template</h2>
-    <div id="template-list" class="tpl"></div>
-  </section>
+  <p>Write what your AI agent may and may not say, and get a policy Curbi can check replies against. It runs in your browser: nothing is sent anywhere, and your work is kept in this browser until you clear it.</p>
+  <nav id="steps" aria-label="Steps"><a href="#step-describe">1. Describe</a><a href="#step-review">2. Review</a><a href="#step-test">3. Test</a><a href="#step-live">4. Live</a></nav>
+
+  <section id="step-describe" aria-labelledby="step-describe-h">
+  <h2 id="step-describe-h">1. Describe</h2>
+  <p>Start from the agent you run and change it, or write your own rules below.</p>
+  <div id="template-list" class="tpl"></div>
 
   <div role="tablist" aria-label="How to start">
     <button role="tab" id="tab-describe" aria-controls="panel-describe" aria-selected="true">Describe it</button>
@@ -88,7 +104,7 @@
   </div>
 
   <section role="tabpanel" id="panel-describe" aria-labelledby="tab-describe">
-    <p>Write the rules in plain sentences, one per line. The policy updates as you type.</p>
+    <p>Write the rules in plain sentences, one per line.</p>
     <p class="small" id="template-note" hidden></p>
     <textarea id="input" spellcheck="false" aria-label="Policy description" placeholder="Never promise a refund without checking Stripe. Never quote a price that isn't in the policy. Pro costs $49/month."></textarea>
     <div class="row"><select id="example" aria-label="Load an example"><option value="">Load an example…</option><!--EXAMPLES--></select></div>
@@ -146,35 +162,48 @@
     </div>
   </section>
 
-  <section id="results" aria-live="polite">
+  </section>
+
+  <section id="step-review" aria-labelledby="step-review-h">
+    <h2 id="step-review-h">2. Review</h2>
+    <p class="empty">Each sentence shows here with the rule it became.</p>
     <div id="status" role="status"></div>
-    <div id="cta" hidden>
-      <a class="primary c27-button" id="workspace-link" href="https://curbi.io/account/">Create a company workspace with this policy</a>
-      <p class="small">The policy you just made is saved in the new workspace. Invite your team, get API keys and see usage. Checks cost $1.00 per 1,000 checked replies.</p>
-    </div>
-    <section id="policy-block" hidden>
-      <h2>Policy</h2>
-      <p id="validation"></p>
+    <section id="questions-block" hidden><h3>Questions for you</h3><ul id="questions"></ul></section>
+    <section id="statements-block" hidden><h3>What each sentence became</h3><table><tbody id="statements"></tbody></table></section>
+    <section id="flags-block" hidden><h3>Flags and notes</h3><ul id="flags"></ul></section>
+    <section id="context-block" hidden><h3>Lines with no checkable rule</h3><p class="small">These lines did not match a price, an exact phrase, a forbidden-claim topic or an action that needs a record, so they add nothing to the policy. Most are dates, owners and descriptions; if one was meant as a rule, rephrase it in the description box or add it step by step.</p><ul id="context"></ul></section>
+    <details id="policy-block" hidden><summary>The policy file</summary>
+      <p id="validation" class="small"></p>
       <pre id="policy"></pre>
-      <div class="row"><button id="copy">Copy</button><button id="download">Download policy.json</button></div>
-      <details><summary>Example replies run through the checker</summary><ul id="examples"></ul></details>
-    </section>
-    <section id="statements-block" hidden><h2>What each sentence became</h2><table><tbody id="statements"></tbody></table></section>
-    <section id="try-block" hidden>
-      <h2>Try a reply</h2>
-      <p class="small">Paste a reply your agent might send. It is checked against this policy here, in your browser.</p>
-      <div class="row" id="try-samples"></div>
-      <textarea id="try-reply" spellcheck="false" aria-label="Reply to check" placeholder="Your refund has been issued and Pro is $79 this week."></textarea>
+      <div class="row"><button type="button" id="copy">Copy</button><button type="button" id="download">Download policy.json</button><span id="copied" class="small" role="status"></span></div>
+    </details>
+  </section>
+
+  <section id="step-test" aria-labelledby="step-test-h">
+    <h2 id="step-test-h">3. Test</h2>
+    <p class="empty">Once there is a rule, sample replies are checked against it here.</p>
+    <div id="try-block" hidden>
+      <p>Paste a reply your agent might send, or edit one of the samples. It is checked here, in your browser.</p>
+      <textarea id="try-reply" spellcheck="false" aria-label="Reply to check" placeholder="Paste a reply"></textarea>
       <div id="try-record" class="checks"></div>
       <p id="try-summary" role="status"></p>
       <ul id="try-findings"></ul>
-    </section>
-    <section id="questions-block" hidden><h2>Questions</h2><ul id="questions"></ul></section>
-    <section id="flags-block" hidden><h2>Flags and notes</h2><ul id="flags"></ul></section>
-    <section id="context-block" hidden><h2>Lines with no checkable rule</h2><p class="small">These lines did not match a price, an exact phrase, a forbidden-claim topic or an action that needs a record, so they add nothing to the policy. Most are dates, owners and descriptions; if one was meant as a rule, rephrase it in the description box or add it step by step.</p><ul id="context"></ul></section>
-    <section id="next-block" hidden><h2>Use the policy</h2><ul id="next"></ul></section>
+      <h3>Sample replies</h3>
+      <ul id="samples"></ul>
+      <details id="samples-more" hidden><summary></summary><ul id="samples-rest"></ul></details>
+    </div>
   </section>
-  <div id="live" hidden><span id="live-text"></span><a href="#results" id="live-see">See the policy</a><a class="primary c27-button" id="live-workspace" href="https://curbi.io/account/">Create a workspace with it</a></div>
+
+  <section id="step-live" aria-labelledby="step-live-h">
+    <h2 id="step-live-h">4. Live</h2>
+    <p class="empty">Once there is a rule, take the policy to a workspace here.</p>
+    <div id="next-block" hidden>
+      <p>In a workspace, your agent sends each reply to be checked against this policy and gets the findings back. The policy comes with you. Checks cost $1.00 per 1,000 checked replies.</p>
+      <a class="primary c27-button" id="workspace-link" href="https://curbi.io/account/">Create a workspace with this policy</a>
+      <details><summary>Use the policy without a workspace</summary><ul id="next"></ul></details>
+    </div>
+  </section>
+  <div id="live" hidden><span id="live-text"></span><a href="#step-review" id="live-see">Review</a><a href="#step-test" id="live-test">Test</a><a class="primary c27-button" id="live-workspace" href="https://curbi.io/account/">Create a workspace with it</a></div>
   <p class="pc-foot">
     <button type="button" class="link" id="clear-work">Clear my work</button><br>
     <span id="version"></span>. Deterministic: fixed templates and patterns, no model; the same input gives the same policy every time. A valid policy is not a complete one; review it before use.

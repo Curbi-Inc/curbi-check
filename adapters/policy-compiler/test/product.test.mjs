@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { convertText, convertPasted, convertFile } from '../convert.mjs';
 import { TEMPLATES, TEMPLATE_LIBRARY, template } from '../templates.mjs';
-import { explainRule, outcomeText, explainFinding, tryReply } from '../explain.mjs';
+import { explainRule, outcomeText, explainFinding, tryReply, samplesFor } from '../explain.mjs';
 import { loadPdfjs } from '../pdfjs-node.mjs';
 
 const { runCheck } = createRequire(import.meta.url)('../../../checker/check-api.js');
@@ -86,6 +86,22 @@ test('nothing is guessed: a sentence with no rule asks for the words, and a loos
   assert.ok(runCheck({ policy: none.policy, reply: 'It is $500.' }).findings.length);
   // One name beside one amount, with no verb, is still a question, and a free thing named by a pronoun is not a price.
   assert.equal((await one('Refund Pro $99')).policy, null); assert.equal((await one('It is free.')).policy, null);
+});
+
+test('sample replies follow the policy on screen: the template first, then the company\'s own prices and rules', async () => {
+  const t = template('sales-outbound'), compiled = async text => { const r = await convertText(text, deps); return [r.policy, r.validation.examples]; };
+  assert.equal(samplesFor(...await compiled(t.text), t, true, runCheck), t.samples);
+  const text = t.text.replace('Pro costs $99', 'Pro costs $149').replace('Never create false urgency.\n', '') + '\nOnly say a refund was issued after the refund is recorded.';
+  const [policy, examples] = await compiled(text), got = samplesFor(policy, examples, t, false, runCheck), replies = got.map(s => s.reply);
+  assert.ok(replies.includes('Pro is $149.')); assert.ok(!replies.some(r => /\$99\b|expires today/.test(r)), replies.join(' | '));
+  assert.ok(replies.includes("I've booked your demo for Tuesday at 3pm.")); assert.ok(!replies.includes('I booked it for you.'), 'one sample per rule');
+  assert.ok(replies.includes('I refunded it for you.'), 'a rule the company added has a sample');
+  // Every rule in the policy is shown firing at least once.
+  const fired = new Set(got.flatMap(s => runCheck({ policy, reply: s.reply, ...(s.record ? { record: s.record } : {}) }).findings.map(f => f.rule)));
+  for (const rule of ['price:mismatch', 'action:unrecorded', ...policy.forbid.map(f => `forbid:${f.id}`)]) assert.ok(fired.has(rule), rule);
+  // Text that no longer has anything to do with the template shows none of its samples.
+  const [other, ex] = await compiled('The change fee costs $75.');
+  assert.deepEqual(samplesFor(other, ex, t, false, runCheck), ex);
 });
 
 test('paste a document: the 20 corpus policies, pasted as text, give the reviewed rules and pass validate_policy 0/0', async () => {

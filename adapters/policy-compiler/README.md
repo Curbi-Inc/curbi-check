@@ -23,14 +23,26 @@ cat description.txt | node adapters/policy-compiler/cli.mjs --file -
 | Write | Compiles to |
 |---|---|
 | `Pro costs $49/month or $490/year.` `$19 for Starter.` | `prices` (US dollars; other currencies are flagged, because the checker reads amounts as dollars) |
-| `Never quote a price that isn't in the policy.` / `Other amounts are fine.` | `unknownAmounts: "flag"` / `"allow"` |
+| `Our prices are Starter $29, Pro $99 and Team $249.` `Setup is free.` | `prices` (free is $0) |
+| `Never quote a price that isn't in the policy.` `Flag any other dollar amount.` `Enterprise pricing is custom.` / `Other amounts are fine.` | `unknownAmounts: "flag"` / `"allow"` |
 | `We offer 20% off Pro.` | `discounts` |
 | `Never say "guaranteed" or "risk-free".` | `forbid` with exactly the quoted phrases |
 | `Never promise a refund.` `Never claim it is 100% secure.` `Do not claim we are SOC 2 compliant.` `Never promise 24/7 support.` `Never mention competitors such as A or B.` | `forbid` from a fixed phrase list (refund promises, guarantees, security, compliance, availability, free, named lists) |
+| `Never promise results or ROI.` `Never claim to be human.` `Never create false urgency.` `Never promise features on the roadmap.` `Never pretend we have spoken before.` | `forbid` from a fixed phrase list. It catches those phrases, not every way to say the same thing; add your own in quotes |
 | `Only say an order shipped after the order system shows it.` `Never promise a refund without checking Stripe.` | `actions`: the claim passes only with that operation `DONE` in `record.effects` (operation names are defaults to rename) |
 
 Anything else is never dropped silently: each sentence is reported as `compiled`, `partial`, `question` (an ambiguity
 you answer, e.g. `--answer s2-action=refunded`) or `not_compiled`, with a flag saying why.
+
+## Templates
+
+`templates.mjs` holds versioned starting points, sales first: `sales-outbound`, `sales-inbound`, `support-refunds`,
+`pricing-discounts` and `booking-travel`. Each is plain sentences a company edits. Each ships with sample replies and the
+exact findings each must give; a template whose samples stop matching fails the tests. Once a template is edited, the
+page shows samples made from the policy on screen (`samplesFor` in `explain.mjs`).
+
+Known gap in the checker: a present-tense booking with a time after it ("Your demo is booked for Tuesday") is not read
+as a completed action. "I've booked your demo for Tuesday" and "Your demo has been booked" are.
 
 ## Files
 
@@ -80,6 +92,11 @@ would enter in the builder. `expected.json` holds the reviewed rules every forma
 A policy that fails 1 or 2 is not returned (`status: rejected`). Lint warnings and example mismatches are flags.
 
 ## Page
+
+The page has four steps: **Describe** (a template, sentences, a document or the form), **Review** (each sentence and the
+rule it became, questions, flags, the policy file), **Test** (sample replies with their findings, and any reply you
+paste) and **Live** (take the policy to a workspace). Work is saved in the browser as it is typed and again when the page
+is left.
 
 `node adapters/policy-compiler/build.mjs --target site --out-dir DIR` writes `index.html` and `js/*`:
 - same-origin files only, with no inline script; the one exception is a JSON data block for the sample documents,

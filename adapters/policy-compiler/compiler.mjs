@@ -190,7 +190,7 @@ export function compileDescription(text, { answers = {}, name } = {}) {
     if (verbs.length && actionIntent) {
       for (const [, past, op] of verbs) { actions[past] = actions[past] ?? op; rules.push(`action: "${past}" needs ${actions[past]} DONE in the record`); }
       const src = SOURCE.exec(s);
-      notes.push({ statement: s, message: `Claims that something was ${verbs.map(v => v[1]).join(', ')} pass only when the record lists the operation as DONE${src ? `; fill record.effects from ${src[1]}` : ''}. Operation names are defaults: rename them to match your records.` });
+      notes.push({ statement: s, message: `Claims that something was ${verbs.map(v => v[1]).join(' or ')} pass only when the record lists the operation as DONE${src ? `; fill record.effects from ${src[1]}` : ''}. Operation names are defaults: rename them to match your records.` });
     } else if (actionIntent && neg && !verbs.length && !TOPICS.some(t => t.test(s)) && !quotedIn(s).length && !(COMPLIANCE.lastIndex = 0, COMPLIANCE.test(s)))
       questions.push(question(qid('action'), s, 'Which completed action is this about? Name it as a verb, for example "refunded", "booked" or "shipped".', ACTIONS.map(a => a[1])));
     COMPLIANCE.lastIndex = 0;

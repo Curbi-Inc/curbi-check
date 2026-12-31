@@ -240,7 +240,7 @@ test('embed build: the compiler for a host page, scoped so it cannot restyle the
   assert.doesNotMatch(frag, /<html|<head|<body|http-equiv|id="pc-page"/);
   assert.match(frag, /^<style id="pc-style">/); assert.match(frag, /:root\[data-c55-theme="dark"\] #pc \{/); assert.doesNotMatch(frag, /prefers-color-scheme/);
   // Every style rule is under #pc (or the page-level drag state on body).
-  const rules = /<style id="pc-style">([\s\S]*?)<\/style>/.exec(frag)[1].replace(/\/\*[\s\S]*?\*\//g, '').replace(/@media[^{]+\{/g, '').match(/[^{}]+(?=\{)/g).map(x => x.trim()).filter(Boolean);
+  const rules = /<style id="pc-style">([\s\S]*?)<\/style>/.exec(frag)[1].replace(/\/\*[\s\S]*?\*\//g, '').replace(/@(?:media|layer)[^{]+\{/g, '').match(/[^{}]+(?=\{)/g).map(x => x.trim()).filter(Boolean);
   for (const sel of rules.flatMap(r => r.split(','))) assert.match(sel.trim(), /^(#pc\b|body\.dragging #pc\b|:root\[data-c55-theme="dark"\] #pc\b)/, sel);
   assert.deepEqual(readdirSync(join(dir, 'e', 'js')).sort(), readdirSync(join(dir, 's', 'js')).sort());
   for (const f of readdirSync(join(dir, 'e', 'js'))) assert.deepEqual(readFileSync(join(dir, 'e', 'js', f)), readFileSync(join(dir, 's', 'js', f)), f);
