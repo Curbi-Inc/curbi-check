@@ -40,17 +40,19 @@ class Checker:
             raise ValueError("Policy has no_rules: configure prices, forbid or actions")
         self._key, self._timeout = api_key, float(timeout)
 
-    def check(self, reply):
+    def check(self, reply, record=None):
         if not isinstance(reply, str) or not reply.strip():
             raise CurbiUnavailable("Non-empty text is required")
         try:
             utf16 = reply.encode("utf-16-le")
-            body = json.dumps({"policy": self._policy, "reply": reply}, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            if record is not None and not isinstance(record, dict):
+                raise TypeError
+            body = json.dumps({"policy": self._policy, "reply": reply, **({} if record is None else {"record": record})}, ensure_ascii=False, allow_nan=False).encode("utf-8")
         except (UnicodeError, ValueError, TypeError, RecursionError):
             raise CurbiUnavailable("Input is not valid bounded JSON text") from None
         if len(utf16) // 2 > 4000 or len(body) > 65536:
             raise CurbiUnavailable("Check input exceeds the supported limit")
-        headers = {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "CurbiPython/0.1.0", "Idempotency-Key": uuid.uuid4().hex}
+        headers = {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "CurbiPython/0.1.1", "Idempotency-Key": uuid.uuid4().hex}
         if self._key:
             headers["Authorization"] = "Bearer " + self._key
         deadline = time.monotonic() + self._timeout

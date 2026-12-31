@@ -342,3 +342,74 @@ def test_v8_starts_without_memory_protection_keys_and_contexts_work_from_any_thr
     assert p.returncode == 0, (p.returncode, p.stderr[-2000:])
     assert json.loads(p.stdout.strip().splitlines()[-1]) == {
         "flags": [["--single-threaded", "--no-memory-protection-keys"]], "other": 42, "main": 42, "rule": "action:unrecorded"}
+
+
+# A script that used the local checker must exit. Before 2026-12-31 the engine was freed during interpreter shutdown and
+# some processes hung after printing their result, so several are run at once.
+def test_a_process_that_used_the_local_checker_exits():
+    import subprocess
+    import sys
+    script = ("from curbi_langchain.local import LocalChecker\n"
+              "keep = LocalChecker()\n"
+              "print(keep.check({'actions': {'refunded': 'billing.refund'}}, 'I refunded your order.')['pass'])")
+    for _ in range(3):
+        ps = [subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True) for _ in range(4)]
+        try:
+            for p in ps:
+                out, _err = p.communicate(timeout=30)
+                assert p.returncode == 0 and out.strip() == "False"
+        finally:
+            for p in ps:
+                p.kill()
+
+
+# ---- async agents, and a record that belongs to the run
+def arun(agent, **state):
+    import asyncio
+    return asyncio.run(agent.ainvoke({"messages": [{"role": "user", "content": "refund me"}], **state}))
+
+
+REFUND = {"name": "issue_refund", "args": {"order_id": "A1", "amount": 49, "note": "Pro is $99"}, "id": "c1"}
+
+
+def test_async_agents_with_tools_are_checked_like_sync_ones():
+    for on_tool, status in (("proceed", "success"), ("skip", "error")):
+        api = FakeAPI()
+        m = mw(api, on_tool_finding=on_tool)
+        out = arun(create_agent(model(BAD, [REFUND]), [issue_refund], middleware=[m]))
+        assert [x.status for x in out["messages"] if x.type == "tool"] == [status]
+        assert len(m.advisories) == 1 and len(m.records) == 1 and len(api.calls) == 1
+        assert out["messages"][-1].content == BAD
+
+
+def test_async_agents_fail_closed_and_raise():
+    with pytest.raises(CurbiBlocked):
+        arun(create_agent(model(BAD), [], middleware=[mw(FakeAPI(), on_fail="raise")]))
+    with pytest.raises(CurbiCheckError):
+        arun(create_agent(model(GOOD), [], middleware=[mw(FakeAPI(fail_with=TimeoutError("slow")))]))
+
+
+def test_a_record_function_is_read_from_each_runs_state():
+    from curbi_langchain.local import LocalChecker
+
+    class Local(CurbiClient):  # the real checker behind the client interface
+        def check(self, policy, reply, record=None, *, metered=True):
+            return LocalChecker().check(policy, reply, record)
+
+    policy = {"actions": {"booked": "calendar.book"}}
+    reply = "Your demo is booked for Tuesday."
+    def booked(state):
+        ok = any(m.type == "human" and "really booked" in m.content for m in state["messages"])
+        return {"effects": [{"operation": "calendar.book", "status": "DONE"}] if ok else []}
+    m = CurbiMiddleware(policy, client=Local(), record=booked)
+    for said, passed in (("really booked", True), ("hello", False)):
+        create_agent(model(reply), [], middleware=[m]).invoke({"messages": [{"role": "user", "content": said}]})
+        assert m.records[-1]["pass"] is passed
+
+    class S(MessagesState):
+        curbi: dict
+    g = StateGraph(S)
+    g.add_node("v", curbi_verify(policy, client=Local(), record=booked))
+    g.add_edge(START, "v"); g.add_edge("v", END)
+    out = g.compile().invoke({"messages": [("user", "really booked"), ("ai", reply)]})
+    assert out["curbi"]["decision"] == "pass"

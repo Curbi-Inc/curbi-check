@@ -59,7 +59,7 @@ Without a record, every completed-action claim is reported as `action:unrecorded
 | `"local"` | `LocalChecker`: the pinned open-source checker (`curbi-check` `checker/check-api.js`, MIT) in embedded V8 (`mini-racer`, ISC) | no network, no key, $0 |
 
 The vendored checker is pinned by SHA-256 in `_checker/PIN.json` and refuses to load if changed.
-`tests/parity.json` holds the JS checker's exact output for 201 cases; the Python path must reproduce every one.
+`tests/parity.json` holds the JS checker's exact output for 382 cases; the Python path must reproduce every one.
 
 Structured outputs (`output_type=` a Pydantic model or dataclass) are checked as canonical JSON, so every field is
 checked. `Runner.run` is what the tests cover; streamed runs are not tested yet.

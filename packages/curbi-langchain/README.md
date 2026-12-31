@@ -30,12 +30,25 @@ constructor:
 
 Remove the middleware and the agent works exactly as before.
 
+## What happened: the record
+
+A claimed action ("Your demo is booked for Tuesday", "I've refunded your order") passes only when the matching
+operation is `DONE` in the record you supply. Pass a function of the agent's state, so each run brings its own:
+
+```python
+CurbiMiddleware(policy, record=lambda state: {"effects": effects_for(state)})
+# {"effects": [{"operation": "calendar.book", "status": "DONE"}]}
+```
+
+`effects_for` is yours: it reads your calendar, billing or order system. `curbi_verify` takes the same argument. Without
+a record, every completed-action claim is reported as `action:unrecorded`.
+
 ## Local checker
 
 Advisory checks run the pinned open-source Curbi checker (`curbi-check` `checker/check-api.js`, MIT) inside an
 embedded V8 engine (`mini-racer`): the same code and the same regex engine as the hosted Check API, so verdicts
 match by construction. The vendored files are pinned by SHA-256 in `_checker/PIN.json` and refuse to load if
-changed. `tests/parity.json` holds the JS checker's exact output for 201 cases (attack corpus, policy templates,
+changed. `tests/parity.json` holds the JS checker's exact output for 382 cases (attack corpus, policy templates,
 corpus.v1 and Unicode-evasion cases); the Python path must reproduce every one.
 
 ```python

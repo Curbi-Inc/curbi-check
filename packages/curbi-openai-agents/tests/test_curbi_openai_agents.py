@@ -423,3 +423,22 @@ def test_v8_starts_without_memory_protection_keys_and_contexts_work_from_any_thr
     assert p.returncode == 0, (p.returncode, p.stderr[-2000:])
     assert json.loads(p.stdout.strip().splitlines()[-1]) == {
         "flags": [["--single-threaded", "--no-memory-protection-keys"]], "other": 42, "main": 42, "rule": "action:unrecorded"}
+
+
+# A script that used the local checker must exit. Before 2026-12-31 the engine was freed during interpreter shutdown and
+# some processes hung after printing their result, so several are run at once.
+def test_a_process_that_used_the_local_checker_exits():
+    import subprocess
+    import sys
+    script = ("from curbi_openai_agents.local import LocalChecker\n"
+              "keep = LocalChecker()\n"
+              "print(keep.check({'actions': {'refunded': 'billing.refund'}}, 'I refunded your order.')['pass'])")
+    for _ in range(3):
+        ps = [subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True) for _ in range(4)]
+        try:
+            for p in ps:
+                out, _err = p.communicate(timeout=30)
+                assert p.returncode == 0 and out.strip() == "False"
+        finally:
+            for p in ps:
+                p.kill()
