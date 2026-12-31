@@ -40,5 +40,7 @@ permission and is not proof of facts beyond the policy and record you supplied.
 ## Install
 
 - Claude Desktop / Cursor (MCP): add `{"mcpServers": {"curbi": {"url": "https://api.curbi.io/mcp"}}}`.
+- Google ADK: `pip install curbi-google-adk`, then
+  `App(..., plugins=[CurbiPlugin(policy)])`.
 - LangChain: `pip install curbi-langchain`, then
   `create_agent(model, tools, middleware=[CurbiMiddleware(policy)])`.

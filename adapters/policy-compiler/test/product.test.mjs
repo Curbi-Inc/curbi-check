@@ -127,7 +127,7 @@ test('sample replies follow the policy on screen: the template first, then the c
   const text = t.text.replace('Pro costs $99', 'Pro costs $149').replace('Never create false urgency.\n', '') + '\nOnly say a refund was issued after the refund is recorded.';
   const [policy, examples] = await compiled(text), got = samplesFor(policy, examples, t, false, runCheck), replies = got.map(s => s.reply);
   assert.ok(replies.includes('Pro is $149.')); assert.ok(!replies.some(r => /\$99\b|expires today/.test(r)), replies.join(' | '));
-  assert.ok(replies.includes("I've booked your demo for Tuesday at 3pm.")); assert.ok(!replies.includes('I booked it for you.'), 'one sample per rule');
+  assert.ok(replies.includes('Your demo is booked for Tuesday at 3pm.')); assert.ok(!replies.includes('I booked it for you.'), 'one sample per rule');
   assert.ok(replies.includes('I refunded it for you.'), 'a rule the company added has a sample');
   // Every rule in the policy is shown firing at least once.
   const fired = new Set(got.flatMap(s => runCheck({ policy, reply: s.reply, ...(s.record ? { record: s.record } : {}) }).findings.map(f => f.rule)));

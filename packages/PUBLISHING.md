@@ -7,6 +7,7 @@ These are new distribution candidates, not an assertion that the names are alrea
 | npm | `@curbi/vercel` | `Curbi-Inc` / `curbi-check` | `publish-npm.yml` | `npm` |
 | PyPI | `curbi-langchain` | `Curbi-Inc` / `curbi-check` | `publish-python.yml` | `pypi` |
 | PyPI | `curbi-llamaindex` | `Curbi-Inc` / `curbi-check` | `publish-python.yml` | `pypi` |
+| PyPI | `curbi-google-adk` (first release: add its pending publisher) | `Curbi-Inc` / `curbi-check` | `publish-python.yml` | `pypi` |
 
 Commit and merge the reviewed workflows before configuring publisher trust. GitHub-hosted runners are required. Configure the matching GitHub environments with the human release owner and appropriate deployment protection before publishing. Run publishing workflows only from `main`, with the reviewed version and explicit confirmation checkbox. They build/test before handing immutable run artifacts to the publisher job; publishing identity is available only in that job. Neither workflow runs a publish on push or PR.
 

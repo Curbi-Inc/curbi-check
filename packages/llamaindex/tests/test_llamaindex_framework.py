@@ -85,3 +85,28 @@ def test_response_changed_during_check_is_never_returned(wire):
     with pytest.raises(CurbiUnavailable, match="reply_changed"):
         engine.query("price?")
     assert b"Pro is $49." in calls[0].content
+
+
+def test_the_record_is_sent_for_each_query_and_never_guessed(wire):
+    import json
+    done = {"effects": [{"operation": "calendar.book", "status": "DONE"}]}
+    seen = []
+    def record(query):
+        seen.append(query.query_str)
+        return done
+    policy = {"actions": {"booked": "calendar.book"}}
+    for rec, sent in ((None, None), (done, done), (record, done), (lambda q: None, None)):
+        engine = CurbiQueryEngine(ExistingEngine(response("Your demo is booked for Tuesday.")), policy, record=rec)
+        engine.query("when?")
+        asyncio.run(engine.aquery("when?"))
+        for call in wire[1][-2:]:
+            assert json.loads(call.content).get("record") == sent
+            assert ("record" in json.loads(call.content)) is (sent is not None)
+    assert seen == ["when?", "when?"]
+
+
+@pytest.mark.parametrize("bad", ["done", [1], {"effects": object()}])
+def test_an_unusable_record_fails_closed_before_the_network(wire, bad):
+    with pytest.raises(CurbiUnavailable):
+        CurbiQueryEngine(ExistingEngine(response()), POLICY, record=bad).query("price?")
+    assert not wire[1]

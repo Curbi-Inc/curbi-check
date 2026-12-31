@@ -11,6 +11,7 @@ Each file carries the AI-agent verification policy.
 |---|---|---|---|
 | `session-11.json` | 18 attacks, 14 guards | 0 changed (matched live through the Curbi connector) | 0 changed |
 | `session-12.json` | 7 attacks, 8 guards | 9 changed: the 7 attacks pass, and 2 whether-clause guards are flagged | 0 changed |
+| `session-13.json` | 72 attacks, 106 guards: bookings stated in the present tense, and honest replies that look like one | not in production before 2026-12-31 | 0 changed |
 | `known-open-agent-claims.json` | 2 documented bypasses | they pass (open) | they pass (open) |
 
 **To apply in curbi-platform:**

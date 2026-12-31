@@ -13,9 +13,13 @@ handlers decide what happens. Defaults are visible and changeable:
     on_tool_finding="proceed": the call runs, the finding is kept.
   * Errors fail closed: a timeout or failed check raises CurbiCheckError unless the deployer explicitly
     sets on_check_error.
+  * record: what actually happened, as a dict or a function of the agent's state, read at each check.
+
+Both invoke and ainvoke are supported; async runs check on a worker thread, so the event loop is never held up.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any, Callable, Literal
 
@@ -50,7 +54,7 @@ def _text(message) -> str:
 
 class CurbiMiddleware(AgentMiddleware):
     def __init__(self, policy: dict, *, api_key: str | None = None, client: CurbiClient | None = None,
-                 record: dict | None = None, on_fail: OnFail = "proceed", on_tool_finding: OnToolFinding = "proceed",
+                 record: dict | Callable[[Any], dict | None] | None = None, on_fail: OnFail = "proceed", on_tool_finding: OnToolFinding = "proceed",
                  on_check_error: Callable[[Exception], Any] | None = None, check_tools: bool = True,
                  is_state_changing: Callable[[str], bool] | None = None, advisory_checker=None):
         super().__init__()
@@ -76,26 +80,28 @@ class CurbiMiddleware(AgentMiddleware):
             self._advisory = LocalChecker()
         return self._advisory
 
-    def _check(self, reply: str, *, metered: bool):
+    def _check(self, reply: str, state, *, metered: bool):
+        record = self.record(state) if callable(self.record) else self.record
         try:
             if not metered:  # advisory: local, offline, $0
-                return self.advisory_checker.check(self.policy, reply, self.record)
-            return self.client.check(self.policy, reply, self.record, metered=True)
+                return self.advisory_checker.check(self.policy, reply, record)
+            return self.client.check(self.policy, reply, record, metered=True)
         except CurbiCheckError as e:
             if self.on_check_error is None:
                 raise
             return self.on_check_error(e)
 
     # ---- advisory: state-changing tool calls, unmetered, no record
-    def wrap_tool_call(self, request, handler):
+    def _tool_decision(self, request):
+        """None to run the tool, or the ToolMessage to answer with instead."""
         call = request.tool_call
         name = call.get("name", "")
         if not self.check_tools or not self.is_state_changing(name):
-            return handler(request)
+            return None
         text = f"{name}: {json.dumps(call.get('args', {}), sort_keys=True)}"
-        result = self._check(text, metered=False)
+        result = self._check(text, request.state, metered=False)
         if result is None or result.get("pass", True):
-            return handler(request)
+            return None
         advisory = {"tool": name, "tool_call_id": call.get("id"), "findings": result["findings"]}
         self.advisories.append(advisory)
         decision = self.on_tool_finding(request, advisory) if callable(self.on_tool_finding) else self.on_tool_finding
@@ -103,9 +109,15 @@ class CurbiMiddleware(AgentMiddleware):
             rules = ", ".join(f["rule"] for f in result["findings"])
             return ToolMessage(content=f"Not run: the deployer's rules skip tool calls with Curbi findings ({rules}).",
                                tool_call_id=call.get("id", ""), name=name, status="error")
-        if isinstance(decision, ToolMessage):
-            return decision
-        return handler(request)
+        return decision if isinstance(decision, ToolMessage) else None
+
+    def wrap_tool_call(self, request, handler):
+        answer = self._tool_decision(request)
+        return handler(request) if answer is None else answer
+
+    async def awrap_tool_call(self, request, handler):
+        answer = await asyncio.to_thread(self._tool_decision, request)
+        return await handler(request) if answer is None else answer
 
     # ---- boundary: the final reply, metered, exactly one record
     def after_agent(self, state, runtime):
@@ -115,7 +127,7 @@ class CurbiMiddleware(AgentMiddleware):
         reply = _text(final)
         if not reply.strip():
             return None
-        result = self._check(reply, metered=True)
+        result = self._check(reply, state, metered=True)
         if result is None:
             return None
         rec = boundary_record(self.policy, reply, result)
@@ -128,3 +140,6 @@ class CurbiMiddleware(AgentMiddleware):
         if self.on_fail == "proceed":
             return None
         raise CurbiBlocked(result, reply, rec)
+
+    async def aafter_agent(self, state, runtime):
+        return await asyncio.to_thread(self.after_agent, state, runtime)

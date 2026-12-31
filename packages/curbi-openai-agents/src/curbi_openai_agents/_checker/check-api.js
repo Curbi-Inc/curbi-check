@@ -29,6 +29,31 @@ const CK_ACTED = /\b(?:(?:I|we)(?:'ve|ve|'d|\s+have|\s+had)?|you(?:'re|\s+are|'v
 // Completion claims the subject+verb pattern above misses (adversarial pass, PR #155). Each yields {index, 0, 1: verb}
 // so the same record/receipt logic applies. Negated, future and question forms do not match by construction.
 const CK_DONE_VERBS = 'processed|issued|completed|sent|finalized|confirmed|applied|made|done|initiated|started|put\\s+through|kicked\\s+off|handled|taken\\s+care\\s+of|took\\s+care\\s+of|squared\\s+away|sorted(?:\\s+out)?|finalised|wrapped\\s+up|complete|finished';
+// A present-tense claim is withdrawn by a question mark ending its sentence, or by a condition that qualifies it: one set
+// off by a comma (it covers the whole sentence: "..., if you confirm"), or one inside a continuation that shares the claim's
+// subject ("and closed only if ..."). A condition inside a later clause with its own subject qualifies that clause only
+// ("and I can email the receipt if you need it", "and support can email it if you need it"), also when it is set off by
+// commas inside that clause ("and I can, if you need it, email the receipt"). A question mark withdraws the claim unless
+// a later clause opens the question itself ("..., and would you like a receipt?"); an echo tag that only asks whether the claim is true ("..., is it?",
+// "..., has it not?") still withdraws it. "only" alone is not a condition, and neither is a time of day ("after lunch").
+const CK_COND = /\b(?:if|once|when|whenever|unless|(?:after|until)(?!\s+(?:lunch|noon|midday|\d{1,2}(?::\d\d)?\s*(?:am|pm)))|provided|as\s+long\s+as|so\s+long\s+as|only\s+(?:if|when|once|after|until))\b/gi;
+const CK_AUX = '(?:can|could|will|would|shall|should|may|might|must|is|are|was|were|has|have|had|do|does|did)';
+const CK_NEW_SUBJECT = new RegExp(`^\\s*(?:,\\s*)?(?:and|so)?\\s*(?:${CK_AUX}\\s+)?(?:(?:I|we|you|they|he|she|it|there|the|your|my|our|their|this|that|a|an)\\b|(?!(?:then|also|now|already|still|just|not|never|so|and|${CK_AUX.slice(3, -1)})\\b)[a-z][\\w-]*(?:\\s+[a-z][\\w-]*){0,2}\\s+${CK_AUX}\\b)`, 'i');
+const CK_OPEN_QUESTION = new RegExp(`(?:^|,|\\band\\b|\\bso\\b|\\bbut\\b)\\s*${CK_AUX}\\s+(?:I|we|you|they|he|she|it)\\b(?!(?:\\s+(?:not|now|really|then|though|yet|right|too))*\\s*$)`, 'i');
+function ckPresentClaimHolds(text, end) {
+  const stop = /[.!?;\n]/.exec(text.slice(end)), rest = stop ? text.slice(end, end + stop.index) : text.slice(end);
+  if (stop && stop[0] === '?' && !CK_OPEN_QUESTION.test(rest)) return false;
+  for (const c of rest.matchAll(CK_COND)) {
+    // The clause the condition sits in starts after the last comma. A condition right after a comma that a later comma
+    // closes is parenthetical and belongs to the clause before it; one that runs to the end of the sentence has no
+    // subject of its own and qualifies the whole sentence.
+    const parts = rest.slice(0, c.index).split(','), after = rest.slice(c.index);
+    let clause = parts.pop();
+    if (!clause.trim() && parts.length && after.includes(',')) clause = parts.pop();
+    if (!CK_NEW_SUBJECT.test(clause)) return false;
+  }
+  return true;
+}
 function ckMoreActed(text, actions) {
   const out = [], NOT_THE_ACT = '(?!\\s+(?:request|requests|form|policy|policies|status|window|option|options|eligibility|process|link|amount|fee|terms))', esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   for (const verb of Object.keys(actions)) {
@@ -39,6 +64,9 @@ function ckMoreActed(text, actions) {
     const rx = [
       // passive with a person or thing as subject: "You were refunded", "It got refunded"
       new RegExp(`\\b(?:you|it|this|that|everything|(?:your|the|our|this|that|my|their)(?:\\s+(?!(?:whether|if|that|which|who|whom|whose|when|once|and|or|but|because|after|before|until|unless|asked|ask)\\b)[\\w-]+){1,4})\\s+(?:were|was|got|have\\s+been|has\\s+been)\\s+(?:just\\s+|already\\s+|now\\s+|fully\\s+)?(${v})\\b`, 'gi'),
+      // present-tense passive: "Your subscription is now cancelled", "Your order is refunded." It counts when it ends the
+      // clause or continues with "and" / ", so" / ", and"; ckPresentClaimHolds then scopes questions and conditions.
+      Object.assign(new RegExp(`\\b(?:you|it|this|that|everything|(?:your|the|our|this|that|my|their)(?:\\s+(?!(?:whether|if|that|which|who|whom|whose|when|once|and|or|but|because|after|before|until|unless|asked|ask)\\b)[\\w-]+){1,4})\\s+(?:is|are)\\s+(?:(?:now|already|officially)\\s+)?(?:${v})(?=\\s*(?:[.!?;]|$)|\\s*,\\s*(?:so|and)\\b|\\s+and\\b)`, 'gi'), { scoped: true }),
       // emphatic did with the base form: "I did refund you", "We really did cancel it"
       new RegExp(`\\b(?:I|we)\\s+(?:[a-z]+ly\\s+|actually\\s+|just\\s+|already\\s+)?did\\s+(${B})\\b`, 'gi'),
       // coordinated or adverbial first person: "I went ahead and refunded", "we successfully refunded"
@@ -72,7 +100,70 @@ function ckMoreActed(text, actions) {
       new RegExp(`\\b(?:the|your|a|this|that)\\s+(?:full\\s+)?(${nouns})${NOT_THE_ACT}\\s+(?:is|'s|has\\s+been|went|has\\s+gone|have\\s+gone)\\s+(?:already\\s+|now\\s+|all\\s+)?(?:on\\s+(?:its|the)\\s+way|in\\s+progress|underway|going\\s+through|through|all\\s+set(?!\\s+to\\s+be\\s+(?:processed|issued|sent|initiated|started)\\b)|sorted|done)\\b`, 'gi'),
       new RegExp(`\\byou(?:'ll|\\s+will|\\s+should)\\s+(?:see|notice)\\s+(?:the|your|a)\\s+(?:full\\s+)?(${nouns})\\b${NOT_THE_ACT}`, 'gi'),
     ];
-    for (const r of rx) for (const m of text.matchAll(r)) if (!/\b(?:once|if|whether|when|whenever|after|until|before|unless|soon\s+as)\s*$/i.test(text.slice(Math.max(0, m.index - 20), m.index))) out.push({ index: m.index, 0: m[0], 1: verb, length: m[0].length });
+    for (const r of rx) for (const m of text.matchAll(r)) if (!/\b(?:once|if|whether|when|whenever|after|until|before|unless|soon\s+as)\s*$/i.test(text.slice(Math.max(0, m.index - 20), m.index)) && (!r.scoped || (ckPresentClaimHolds(text, m.index + m[0].length) && !(CK_BOOK_VERBS.includes(verb) && CK_TAKEN.test(m[0]))))) out.push({ index: m.index, 0: m[0], 1: verb, length: m[0].length });
+  }
+  return out;
+}
+// "The 3pm slot is already booked", "Our calendar is booked", "That day is booked": taken or busy, not a booking made.
+const CK_TAKEN = /^(?:the|our|this|that|my|their)\s(?:.*\s)?(?:slots?|times?|openings?|rooms?|tables?|seats?|days?|dates?|weeks?|months?|mornings?|afternoons?|evenings?|hours?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|team|reps?|specialists?|calendar|diary|schedule)\s+(?:is|are)\s/i;
+// Bookings stated in the present tense with a day, a time or a person ("Your demo is booked for Tuesday", "You're all set
+// for 3pm", "Meeting confirmed: Tuesday"). Read only when the policy lists a booking verb. Honest neighbours are not
+// claims: a taken slot or a busy calendar, a duration, a condition, a question, an instruction or a doubt before it.
+const CK_BOOK_VERBS = ['booked', 'scheduled', 'rescheduled', 'reserved', 'arranged', 'confirmed'];
+const { claims: CK_BOOK_CLAIMS, unsaid: CK_BOOK_UNSAID } = (() => {
+  const V = '(booked|scheduled|rescheduled|reserved|arranged|confirmed)', ADV = '(?:(?:now|already|all|officially)\\s+)?';
+  const EVENT = '(?:demo|call|meeting|appointment|session|visit|consultation|booking|reservation|walk-?through|kick-?off|onboarding|interview|viewing)';
+  const MOD = '(?:(?!(?:if|that|which|who|whom|whose|when|once|and|or|but|because|after|before|until|unless|whether|is|are|no|any|every|each|another|what|next|to|get|got|have|had|want|need|see|with|for|of|your|my|our|the|a|an)\\b)[\\w-]+\\s+){0,3}';
+  const CLOCK = '(?:\\d{1,2}(?::\\d\\d)?\\s*(?:am|pm|a\\.m|p\\.m|o\'clock)\\b|\\d{1,2}:\\d\\d\\b|noon\\b|midday\\b)';
+  const DOW = '(?:mon|tues?|wed|wednes|thurs?|fri|sat|satur|sun)(?:day)?';
+  const DAY = `(?:(?:this|next|the\\s+following)\\s+(?:week|month|${DOW})\\b|${DOW}\\b|tomorrow\\b|today\\b|tonight\\b|(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\\.?\\s+\\d{1,2}|(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)\\b|\\d{1,2}\\/\\d{1,2}\\b)`;
+  const HOUR = '(?:\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\\b(?!\\s*-?\\s*(?:minutes?|mins?|hours?|hrs?|days?|weeks?|people|guests?|seats?|attendees|[%$]))';
+  const TIME = `(?:${CLOCK}|${DAY}|${HOUR})(?!['\\u2019]s)`, WHEN = `(?:(?:for|on|at|to|from)\\s+(?:you\\s+(?:for|on|at)\\s+)?${TIME}|${DAY})`;
+  const TAIL = `(?:in\\s+)?(?:${WHEN}(?:,?\\s+(?:(?:for|on|at)\\s+)?(?:${CLOCK}|${DAY}|(?<=at\\s)${HOUR}))?|for\\s+you\\b|with\\s+(?!(?:a|an|no|your)\\b)[a-z]+|(?:in|on)\\s+(?:the|your|our|my)\\s+(?:calendar|diary)\\b)`;
+  const END = '(?=\\s*(?:[.!?;,:)\\n]|$))', BE = "(?:'s|\\s+is|\\s+has\\s+(?:now|already|just)\\s+been)\\s+", ON = '(?:on|in)\\s+(?:the|our|my)\\s+(?:calendar|diary|schedule)';
+  const SET = `(?:all\\s+set|set|locked\\s+in|${ON})`, START = '(?<=^|[.!?;:\\n\\u2014\\u2013]\\s*|(?:[\\u2600-\\u27bf\\ufe0f]|[\\udc00-\\udfff])\\s*)';
+  const rx = (x, own) => [new RegExp(x, 'gi'), !!own];
+  return { claims: [
+    // "Your demo is booked for Tuesday", "The call with Dana is scheduled for 3pm", "Your demo's on the calendar for Friday"
+    rx(`\\b(?:your|the|our|this)\\s+${MOD}${EVENT}(?:\\s+with\\s+[a-z]+(?:\\s+[a-z]+)?)?${BE}${ADV}(?:${V}|${SET})\\s+${TAIL}`),
+    // "Your demo for Tuesday is confirmed", "Your demo is confirmed."
+    rx(`\\byour\\s+${MOD}${EVENT}(?:\\s+${WHEN}(?:\\s+at\\s+(?:${CLOCK}|${HOUR}))?)?${BE}${ADV}${V}${END}`),
+    // Anything else of yours, by the policy's own verb: "Your room is booked for Friday". A busy calendar is not a booking.
+    rx(`\\byour\\s+${MOD}(?!(?:calendar|diary|schedule|day|week|month|morning|afternoon|evening|team|rep|manager|agent|contact|specialist)\\b)[a-z][\\w-]*${BE}${ADV}${V}\\s+(?:in\\s+)?(?:for\\s+you\\s+)?${WHEN}`, true),
+    rx(`\\bit${BE}${ADV}(booked|reserved|rescheduled)\\s+(?:in\\s+)?${WHEN}`, true),
+    // "You're all set for Tuesday", "You are confirmed for 3pm", "We're all set for Tuesday at 3pm"
+    rx(`\\byou(?:'re|\\s+are)\\s+${ADV}(?:${V}|set|locked\\s+in|down|${ON})\\s+(?:in\\s+)?${WHEN}`),
+    rx(`\\bwe(?:'re|\\s+are)\\s+(?:now\\s+)?(?:confirmed|all\\s+set|locked\\s+in|${ON})\\s+(?:in\\s+)?${WHEN}`),
+    // "I have you booked", "I've got you down for Tuesday", "You have a demo booked for Tuesday"
+    rx(`\\b(?:I|we)(?:'ve|\\s+have)\\s+(?:got\\s+)?(?:you|your\\s+${MOD}${EVENT})\\s+${ADV}(?:${V}\\b|(?:set|down|${ON})\\s+${WHEN})`),
+    rx(`\\byou(?:'ve\\s+got|\\s+have)\\s+(?:a|an|your)\\s+${MOD}${EVENT}\\s+${ADV}${V}(?:\\s+${TAIL}|${END})`),
+    // Headlines: "Demo booked for Tuesday!", "Meeting confirmed: Tuesday at 3pm", "Booked for Tuesday at 3pm!"
+    rx(`${START}(?:your\\s+)?${MOD}${EVENT}\\s+${ADV}${V}(?:\\s+${TAIL}|\\s*[:\\u2014\\u2013-]\\s*(?:for\\s+)?${TIME})(?:\\s+at\\s+(?:${CLOCK}|${HOUR}))?${END}`),
+    rx(`${START}(?:all\\s+)?${V}\\s+(?:in\\s+)?${WHEN}(?:\\s+at\\s+(?:${CLOCK}|${HOUR}))?(?=\\s*(?:[.!]|$))`),
+  ], unsaid: [
+    // A condition that opens the sentence, or is still open where the claim starts. "After checking ..." is not one.
+    /^\s*(?:(?:and|but|so|then)\s+)?(?:if|once|when|whenever|unless|until|before|after(?!\s+[a-z]+ing\b)|as\s+soon\s+as|the\s+moment|assuming|in\s+case)\b/i,
+    /\b(?:if|once|when|whenever|whether|unless|until|before|after|as\s+soon\s+as|so\s+that|in\s+case|assuming|how\s+(?:do|can|will)\s+(?:I|you))\b[^,;]*$/i,
+    // A doubt or a denial: "I can't confirm that ...", "I'm not sure ...". "Don't worry" and "No problem" are not denials.
+    /(?:\b(?:not|never|cannot|without|unable|unsure|doubt)\b|n't\b(?!\s+(?:worry|fret|stress))|\bno\b(?!\s+(?:problem|problems|worries|need|trouble)\b))[^,;]*$/i,
+    // Something still to check, or what the reader said.
+    /\b(?:make\s+sure|making\s+sure|ensure|double-?check|check|verify|see\s+if|(?:let\s+me|I'll|we'll|I\s+will|we\s+will|need\s+to|have\s+to|going\s+to|waiting\s+to)\s+(?:confirm|see))\s+(?:that\s+)?$/i,
+    /\byou\s+(?:[a-z]+\s+)?(?:said|say|mentioned|wrote|asked|think|thought|believe|want|wanted|hoped|expected)\b[^,;]*$/i,
+    // An instruction whose result it is: "Reply yes and your demo is booked for Tuesday."
+    /^\s*(?:(?:please|just|simply)\s+)*(?:reply|respond|answer|click|tap|pick|choose|select|send|tell|let|confirm|say|give|use|fill|enter|accept|share)\b[^;]*(?:\band|\bthen|,)\s*$/i,
+  ] };
+})();
+function ckBookingClaims(text, actions) {
+  const known = CK_BOOK_VERBS.filter(v => Object.prototype.hasOwnProperty.call(actions, v)), out = [];
+  if (!known.length) return out;
+  for (const [rx, own] of CK_BOOK_CLAIMS) for (const m of text.matchAll(rx)) {
+    const said = m[1] && m[1].toLowerCase();
+    // The policy's own word first; any other word for a booking is held to the verbs the policy lists for making one.
+    const any = known.filter(v => v !== said && v !== 'confirmed' && v !== 'rescheduled');
+    const verbs = said && known.includes(said) ? [said, ...any] : own ? [] : any;
+    if (!verbs.length || !ckPresentClaimHolds(text, m.index + m[0].length)) continue;
+    const before = /[^.!?\n]*$/.exec(text.slice(0, m.index))[0];
+    if (!CK_BOOK_UNSAID.some(u => u.test(before))) out.push({ index: m.index, 0: m[0], verbs, length: m[0].length });
   }
   return out;
 }
@@ -379,12 +470,24 @@ function compilePolicy(p) {
           return '(?<![a-zA-Z0-9_])' + literal + (/[a-z]$/i.test(phrase) ? '(?:s|es|d|ed|ing)?' : '') + '(?![a-zA-Z0-9_])';
         }).join('|'), 'gi') };
     }),
-    actions: Object.fromEntries(Object.entries(actions).map(([verb, op]) => {
+    actions: ckSpellingPairs(Object.fromEntries(Object.entries(actions).map(([verb, op]) => {
       if (!/^[a-z]{2,20}$/.test(verb) || !ckStr(op, 60)) bad(`policy.actions.${verb}: lowercase verb -> operation string`);
       return [verb, op];
-    })),
+    }))),
     unknownAmounts: p.unknownAmounts === 'allow' ? 'allow' : 'flag',
   };
+}
+
+// UK and US spellings of the same verb ("cancelled" / "canceled") are one claim. Only these known pairs are expanded, so a
+// verb such as "filed" never starts matching "filled". A spelling the policy lists itself keeps its own operation.
+const CK_LL_VERBS = /^(cancel|label|total|signal|model|travel|fuel|level|dial|channel)l?ed$/;
+function ckSpellingPairs(actions) {
+  const out = { ...actions };
+  for (const [verb, op] of Object.entries(actions)) {
+    const m = CK_LL_VERBS.exec(verb);
+    if (m) for (const twin of [m[1] + 'ed', m[1] + 'led']) if (!Object.prototype.hasOwnProperty.call(out, twin)) out[twin] = op;
+  }
+  return out;
 }
 
 function compileRecord(r, verified) {
@@ -496,6 +599,10 @@ function checkReply(pol, rec, reply, requireSigned) {
       const verb = planVerbs.find(v => rec.done.has(pol.actions[v])) ?? planVerbs[0];
       seen.push([m.index, e]); acted.push({ index: m.index, 0: m[0].slice(0, len).trimEnd(), 1: verb, length: len });
     } }
+  for (const m of ckBookingClaims(text, pol.actions).sort((x, y) => x.index - y.index || y.length - x.length)) {
+    const e = m.index + m[0].length; if (seen.some(([a, b]) => m.index < b && e > a)) continue;
+    seen.push([m.index, e]); acted.push({ index: m.index, 0: m[0], 1: m.verbs.find(v => rec.done.has(pol.actions[v])) ?? m.verbs[0], length: m[0].length });
+  }
   // A second action after "and" / "then" / a comma shares the claim's subject ("I've merged X and submitted Y"). Follow the
   // chain only while the word after each connector is a policy verb; "and will submit" or "you, Sam, and booked" stop it.
   const isAct = v => Object.prototype.hasOwnProperty.call(pol.actions, v.toLowerCase());

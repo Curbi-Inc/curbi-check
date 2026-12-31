@@ -39,4 +39,4 @@ npm dependency scripts are disabled for installation. Preserve upstream licenses
 
 ## Framework packages
 
-New `@curbi/vercel`, `curbi-langchain` and `curbi-llamaindex` distribution candidates live in [`packages/`](packages/PUBLISHING.md). They use real framework interfaces and audit completed text through the Check API. Registry publication and ownership are separate from a passing build; see the publishing handoff for the exact pending setup and release gates. Do not assume an unpublished name can already be installed.
+Packages for LangChain (`curbi-langchain`), LlamaIndex (`curbi-llamaindex`), the OpenAI Agents SDK (`curbi-openai-agents`), Google ADK (`curbi-google-adk`) and the Vercel AI SDK (`@curbi/vercel`) live in [`packages/`](packages/PUBLISHING.md). They use real framework interfaces and audit completed text through the Check API. Registry publication and ownership are separate from a passing build; see the publishing handoff for the exact pending setup and release gates. Do not assume an unpublished name can already be installed.

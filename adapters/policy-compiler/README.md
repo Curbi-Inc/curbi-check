@@ -41,9 +41,6 @@ you answer, e.g. `--answer s2-action=refunded`) or `not_compiled`, with a flag s
 exact findings each must give; a template whose samples stop matching fails the tests. Once a template is edited, the
 page shows samples made from the policy on screen (`samplesFor` in `explain.mjs`).
 
-Known gap in the checker: a present-tense booking with a time after it ("Your demo is booked for Tuesday") is not read
-as a completed action. "I've booked your demo for Tuesday" and "Your demo has been booked" are.
-
 ## Files
 
 A file is read from memory; nothing is uploaded. Its type comes from its content (`%PDF-`) or its extension.

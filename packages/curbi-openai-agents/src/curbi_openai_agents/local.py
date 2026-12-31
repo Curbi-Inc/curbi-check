@@ -3,6 +3,7 @@ V8 engine. Same code, same regex engine as the hosted Check API, so verdicts mat
 no API key, $0. Used for advisory checks; the boundary check stays on the hosted API."""
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import threading
@@ -80,6 +81,9 @@ def _engine(srcs: dict[str, str]):
         t.start(); t.join()
         if "error" in made:
             raise CurbiCheckError(f"local checker did not start: {type(made['error']).__name__}: {made['error']}") from made["error"]
+        # Never freed, at exit included: Python would otherwise free the engine while the interpreter shuts down, after
+        # the engine's own thread has stopped, and the process could print its result and then never exit.
+        ctypes.pythonapi.Py_IncRef(ctypes.py_object(made["ctx"]))
         _ENGINES[key] = made["ctx"]
         return made["ctx"]
 
