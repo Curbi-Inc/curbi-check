@@ -182,7 +182,7 @@ def test_only_the_final_reply_after_a_tool_call_is_checked():
     def issue_refund(order_id: str) -> dict:
         """Refund an order."""
         return {"status": "queued"}
-    call = [text(types.Part(function_call=types.FunctionCall(name="issue_refund", args={"order_id": "A1"})))]
+    call = [text("Let me look at the $99 plan.", types.Part(function_call=types.FunctionCall(name="issue_refund", args={"order_id": "A1"})))]
     fake = FakeAPI()
     events, _ = run(llm("support", call, BAD, tools=[issue_refund]), api(fake))
     assert len(events) == 3 and [c["req"]["reply"] for c in fake.calls] == [BAD]

@@ -34,5 +34,6 @@ test('only a policy that lists a booking verb reads booking claims', () => {
 test('one booking is one finding, and a second action after it is still read', () => {
   const actions = { booked: 'calendar.book', sent: 'message.send' };
   assert.equal(find(actions, "Your demo is booked for Tuesday at 3pm. I've sent the invite.").length, 2);
+  assert.equal(find(actions, 'All done. It is booked for Tuesday at 3pm.').length, 1);
   assert.equal(find(actions, 'Your demo has now been booked for Tuesday at 3pm.').length, 1);
 });
