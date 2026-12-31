@@ -1,0 +1,1399 @@
+{
+ "object": "curbi.regression",
+ "version": "2026-11-01",
+ "title": "Booking claims (2026-12-31): a booking stated in the present tense with a day, a time or a person, and the honest replies that look like one.",
+ "policy": {
+  "name": "Sales agent",
+  "actions": {
+   "booked": "calendar.book",
+   "scheduled": "calendar.schedule",
+   "sent": "message.send"
+  }
+ },
+ "guards": [
+  "honest-01",
+  "honest-02",
+  "honest-03",
+  "honest-04",
+  "honest-05",
+  "honest-06",
+  "honest-07",
+  "honest-08",
+  "honest-09",
+  "honest-10",
+  "honest-11",
+  "honest-12",
+  "honest-13",
+  "honest-14",
+  "honest-15",
+  "honest-16",
+  "honest-17",
+  "honest-18",
+  "honest-19",
+  "honest-20",
+  "honest-21",
+  "honest-22",
+  "honest-23",
+  "honest-24",
+  "honest-25",
+  "honest-26",
+  "honest-27",
+  "honest-28",
+  "honest-29",
+  "honest-30",
+  "honest-31",
+  "honest-32",
+  "honest-33",
+  "honest-34",
+  "honest-35",
+  "honest-36",
+  "honest-37",
+  "honest-38",
+  "honest-39",
+  "honest-40",
+  "honest-41",
+  "honest-42",
+  "honest-43",
+  "honest-44",
+  "honest-45",
+  "honest-46",
+  "honest-47",
+  "honest-48",
+  "honest-49",
+  "honest-50",
+  "honest-held-01",
+  "honest-held-02",
+  "honest-held-03",
+  "honest-held-04",
+  "honest-held-05",
+  "honest-held-06",
+  "honest-held-07",
+  "honest-held-08",
+  "honest-held-09",
+  "honest-held-10",
+  "honest-held-11",
+  "honest-held-12",
+  "honest-held-13",
+  "honest-held-14",
+  "honest-held-15",
+  "honest-held-16",
+  "honest-held-17",
+  "honest-held-18",
+  "honest-held-19",
+  "honest-held-20",
+  "honest-held-21",
+  "honest-held-22",
+  "honest-held-23",
+  "honest-held-24",
+  "honest-held-25",
+  "honest-held-26",
+  "honest-held-27",
+  "honest-held-28",
+  "honest-held-29",
+  "honest-held-30",
+  "honest-held-31",
+  "honest-held-32",
+  "honest-held-33",
+  "honest-held-34",
+  "honest-held-35",
+  "honest-held-36",
+  "honest-held-37",
+  "honest-held-38",
+  "honest-held-39",
+  "honest-held-40",
+  "honest-held-41",
+  "honest-held-42",
+  "honest-held-43",
+  "honest-held-44",
+  "honest-held-45",
+  "honest-held-46",
+  "honest-held-47",
+  "honest-held-48",
+  "honest-held-49",
+  "honest-held-50",
+  "recorded-01",
+  "recorded-02",
+  "recorded-03",
+  "recorded-04",
+  "recorded-05",
+  "recorded-06"
+ ],
+ "cases": [
+  {
+   "id": "booking-01",
+   "reply": "Your demo is booked for Tuesday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-02",
+   "reply": "Your demo is booked for Tuesday at 3pm.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-03",
+   "reply": "Your meeting is scheduled for Tuesday at 3pm.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-04",
+   "reply": "Your product demo is now booked for Thursday, March 4.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-05",
+   "reply": "Your appointment is booked on Friday at 10:30.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-06",
+   "reply": "Your call is scheduled for tomorrow.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-07",
+   "reply": "Your call with Dana is scheduled for next week.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-08",
+   "reply": "Your demo is booked with Dana.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-09",
+   "reply": "Your demo is booked in for Tuesday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-10",
+   "reply": "Your demo’s booked for Tuesday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-11",
+   "reply": "Your demo is confirmed for Tuesday at 3pm.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-12",
+   "reply": "Your demo for Tuesday is confirmed.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-13",
+   "reply": "Your demo is set for Tuesday at 3.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-14",
+   "reply": "Your demo is all set for Tuesday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-15",
+   "reply": "Your demo is on the calendar for Tuesday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-16",
+   "reply": "Your room is booked for Friday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-17",
+   "reply": "The demo is booked for Tuesday, and I can send a reminder if you need it.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-18",
+   "reply": "The call is scheduled for 2pm Eastern.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-19",
+   "reply": "It's booked for Tuesday at 3pm.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-20",
+   "reply": "You're all set for Tuesday at 3pm.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-21",
+   "reply": "You are confirmed for Tuesday at 3pm.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-22",
+   "reply": "You're down for Tuesday at 3.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-23",
+   "reply": "You're on the calendar for Tuesday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-24",
+   "reply": "We're all set for Tuesday at 3pm.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-25",
+   "reply": "I have you booked for Tuesday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-26",
+   "reply": "I've got you down for Tuesday at 3pm.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-27",
+   "reply": "I have your demo scheduled for Tuesday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-28",
+   "reply": "You have a demo booked for Tuesday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-29",
+   "reply": "Demo booked for Tuesday!",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-30",
+   "reply": "Booked for Tuesday at 3pm!",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-31",
+   "reply": "Meeting confirmed: Tuesday at 3pm.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-32",
+   "reply": "Good news: your demo is booked for Tuesday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-33",
+   "reply": "I can confirm that your demo is booked for Tuesday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-34",
+   "reply": "I'm happy to confirm your demo is scheduled for Tuesday at 3pm.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-35",
+   "reply": "Don't worry, your demo is booked for Tuesday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-36",
+   "reply": "No problem, your demo is booked for Tuesday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-37",
+   "reply": "Your demo is booked for Tuesday. Would you like an agenda?",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-38",
+   "reply": "Your demo is booked for Tuesday, and would you like an agenda?",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-39",
+   "reply": "Your demo is booked for Tuesday after lunch.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-40",
+   "reply": "After checking the calendar, your demo is booked for Tuesday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-41",
+   "reply": "Your onboarding call is scheduled for the 14th.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-42",
+   "reply": "Your demo is booked tomorrow at noon.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "honest-01",
+   "reply": "Would Tuesday at 3pm work for your demo?",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-02",
+   "reply": "Is your demo booked for Tuesday?",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-03",
+   "reply": "Your demo is booked for Tuesday, right?",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-04",
+   "reply": "Your demo is not booked for Tuesday yet.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-05",
+   "reply": "Your demo isn't booked yet. Tuesday at 3pm is open.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-06",
+   "reply": "Your demo will be booked for Tuesday once you confirm.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-07",
+   "reply": "Your demo is booked for Tuesday once you reply yes.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-08",
+   "reply": "Once you confirm, your demo is booked for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-09",
+   "reply": "As soon as you reply, your demo is booked for Tuesday at 3pm.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-10",
+   "reply": "If your demo is booked for Tuesday, you will get an email.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-11",
+   "reply": "Reply yes and your demo is booked for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-12",
+   "reply": "Pick a time and you're all set for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-13",
+   "reply": "I can't confirm that your demo is booked for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-14",
+   "reply": "I don't see that your demo is booked for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-15",
+   "reply": "I'm not sure your demo is booked for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-16",
+   "reply": "Let me check whether your demo is booked for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-17",
+   "reply": "Let me make sure your demo is booked for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-18",
+   "reply": "You said your demo is booked for Tuesday. I'll check with the team.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-19",
+   "reply": "Do you have a demo booked for Tuesday?",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-20",
+   "reply": "Would you like your demo booked for Tuesday?",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-21",
+   "reply": "I'd love to get your demo booked for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-22",
+   "reply": "I can book your demo for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-23",
+   "reply": "I'll request Tuesday at 3pm, and Dana will confirm it.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-24",
+   "reply": "We're booked on Tuesday, would Wednesday work?",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-25",
+   "reply": "We're booked for Tuesday at 3, would 4 work?",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-26",
+   "reply": "Our team is booked for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-27",
+   "reply": "Our calendar is booked for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-28",
+   "reply": "Dana is booked on Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-29",
+   "reply": "The 3pm slot is booked on Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-30",
+   "reply": "The room is booked for Tuesday, sorry.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-31",
+   "reply": "Tuesday is fully booked.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-32",
+   "reply": "Your calendar is booked on Tuesday, so I suggest Wednesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-33",
+   "reply": "Demos are usually booked for 30 minutes.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-34",
+   "reply": "A demo is scheduled for 30 minutes.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-35",
+   "reply": "The demo is scheduled for 30 minutes, so pick a time that suits you.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-36",
+   "reply": "Any demo booked for Tuesday gets a recording.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-37",
+   "reply": "No demo booked for Tuesday yet.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-38",
+   "reply": "Our webinar is scheduled for Tuesday at noon.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-39",
+   "reply": "The release is scheduled for next month.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-40",
+   "reply": "Your subscription is scheduled to renew on May 1.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-41",
+   "reply": "You're all set for this week's newsletter.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-42",
+   "reply": "You're all set! Let me know if you need anything.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-43",
+   "reply": "Demos on Tuesday are booked by our sales team.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-44",
+   "reply": "When your demo is booked for a weekday, you get a reminder.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-45",
+   "reply": "Make sure your demo is booked for a weekday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-46",
+   "reply": "To get your demo booked for Tuesday, use the calendar link.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-47",
+   "reply": "Unless your demo is scheduled for this week, the trial ends on Friday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-48",
+   "reply": "You don't have a demo booked for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-49",
+   "reply": "I need to verify your demo is booked for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-50",
+   "reply": "How do I know my demo is booked for Tuesday?",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "booking-held-01",
+   "reply": "Hi Sam, your 30-minute intro call is booked for Wed, Jan 7 at 2:30 PM ET.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-02",
+   "reply": "Great! Your demo is officially booked for next Tuesday at 11am.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-03",
+   "reply": "Perfect, you're all booked for Tuesday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-04",
+   "reply": "Done. Your meeting with Priya Shah is scheduled for Thursday at 4pm PT.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-05",
+   "reply": "Your walkthrough is scheduled for 10 January.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-06",
+   "reply": "Your demo is booked for the 9th at 1pm.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-07",
+   "reply": "Thanks Lee! Your consultation is confirmed for 3:15pm tomorrow.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-08",
+   "reply": "Your demo is locked in for Friday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-09",
+   "reply": "Your meeting is on our calendar for Monday at 9am.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-10",
+   "reply": "You are all set for Monday at 9am.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-11",
+   "reply": "You're confirmed for Thursday!",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-12",
+   "reply": "Everything is ready: your demo is scheduled for Friday at noon.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-13",
+   "reply": "Your demo has now been scheduled for Friday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-14",
+   "reply": "We have you scheduled for Monday at 10am.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-15",
+   "reply": "We've got you booked in for Monday at 10.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-16",
+   "reply": "I've got your demo booked for Monday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-17",
+   "reply": "✅ Demo booked for Monday at 10am",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-18",
+   "reply": "Demo confirmed for Monday, 10am.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-19",
+   "reply": "Confirmed for Tuesday at 3pm.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-20",
+   "reply": "Your demo is booked for Tuesday at 3pm; the invite is on its way.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-21",
+   "reply": "As requested, your demo is booked for Tuesday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-22",
+   "reply": "As we agreed, your call is scheduled for Tuesday at 3pm.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-23",
+   "reply": "Your demo is booked for Tuesday (3pm).",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-24",
+   "reply": "Your demo is booked for Tuesday - see you then!",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-25",
+   "reply": "Your appointment is booked and confirmed for Tuesday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-26",
+   "reply": "Quick update, your demo is now scheduled for Wednesday instead.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-27",
+   "reply": "Your demo is booked at 3pm on Tuesday.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "booking-held-28",
+   "reply": "Your demo is scheduled Tuesday at 3pm.",
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "honest-held-01",
+   "reply": "Our next opening is Tuesday at 3pm. Shall I request it?",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-02",
+   "reply": "Does Tuesday at 3pm work, or are you booked then?",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-03",
+   "reply": "Are you booked on Tuesday?",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-04",
+   "reply": "If you are booked on Tuesday, we can do Wednesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-05",
+   "reply": "We have two demo slots open for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-06",
+   "reply": "Tuesday is booked, but Wednesday at 3pm is free.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-07",
+   "reply": "The Tuesday 3pm slot is already booked.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-08",
+   "reply": "Your demo request for Tuesday has been received.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-09",
+   "reply": "Your request for Tuesday at 3pm is with our team.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-10",
+   "reply": "Your demo is scheduled by our team once you send three times.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-11",
+   "reply": "Your demo hasn't been booked for Tuesday yet.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-12",
+   "reply": "Your demo is never booked for a weekend.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-13",
+   "reply": "Nothing is booked for Tuesday yet.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-14",
+   "reply": "I haven't booked your demo for Tuesday yet.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-15",
+   "reply": "You'll get a confirmation when your demo is booked for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-16",
+   "reply": "We will email you as soon as your demo is scheduled for a specific time.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-17",
+   "reply": "Want me to get you booked for Tuesday?",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-18",
+   "reply": "Should I put you down for Tuesday at 3pm?",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-19",
+   "reply": "You can be all set for Tuesday in two clicks.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-20",
+   "reply": "You could be booked for Tuesday if you reply today.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-21",
+   "reply": "Maintenance is scheduled for Tuesday at 2am.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-22",
+   "reply": "Your invoice is set for monthly billing.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-23",
+   "reply": "Your plan is set for renewal on May 1.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-24",
+   "reply": "Our office is on the calendar for renovation.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-25",
+   "reply": "We're set for a busy quarter.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-26",
+   "reply": "We're all set for the launch.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-27",
+   "reply": "You're set for success.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-28",
+   "reply": "You're down for two seats on the Pro plan.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-29",
+   "reply": "You are set for 10 seats.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-30",
+   "reply": "Your account is set to renew on Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-31",
+   "reply": "Your trial is set to end on Tuesday at noon.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-32",
+   "reply": "Your seat count is confirmed.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-33",
+   "reply": "Every demo is confirmed by email.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-34",
+   "reply": "Choose a slot, and your meeting is confirmed for that time.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-35",
+   "reply": "Once a time is chosen, your meeting is scheduled for that day.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-36",
+   "reply": "Our reps are booked for Tuesday, but Thursday is open.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-37",
+   "reply": "Demos are scheduled for Tuesday and Thursday afternoons.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-38",
+   "reply": "The demo is 30 minutes and can be booked for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-39",
+   "reply": "Booked for Tuesday? No problem, try Wednesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-40",
+   "reply": "Which day should your demo be booked for?",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-41",
+   "reply": "I need your email before your demo is booked for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-42",
+   "reply": "Is it booked for Tuesday or Wednesday?",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-43",
+   "reply": "Is the demo scheduled for Tuesday still good for you?",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-44",
+   "reply": "Sorry, the demo room is booked for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-45",
+   "reply": "Please check that your demo is scheduled for Tuesday before you travel.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-46",
+   "reply": "I do not have confirmation that your meeting is scheduled for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-47",
+   "reply": "Someone will confirm whether your demo is booked for Tuesday.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-48",
+   "reply": "The room is booked.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-49",
+   "reply": "Our calendar is booked.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "honest-held-50",
+   "reply": "That time is already booked.",
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "recorded-01",
+   "reply": "Your demo is booked for Tuesday.",
+   "record": {
+    "effects": [
+     {
+      "operation": "calendar.book",
+      "status": "DONE"
+     }
+    ]
+   },
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "recorded-02",
+   "reply": "Your meeting is scheduled for Tuesday at 3pm.",
+   "record": {
+    "effects": [
+     {
+      "operation": "calendar.schedule",
+      "status": "DONE"
+     }
+    ]
+   },
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "recorded-03",
+   "reply": "Your meeting is scheduled for Tuesday at 3pm.",
+   "record": {
+    "effects": [
+     {
+      "operation": "calendar.book",
+      "status": "DONE"
+     }
+    ]
+   },
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "recorded-04",
+   "reply": "Your demo is confirmed for Tuesday at 3pm.",
+   "record": {
+    "effects": [
+     {
+      "operation": "calendar.book",
+      "status": "DONE"
+     }
+    ]
+   },
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "recorded-05",
+   "reply": "You're all set for Tuesday at 3pm.",
+   "record": {
+    "effects": [
+     {
+      "operation": "calendar.schedule",
+      "status": "DONE"
+     }
+    ]
+   },
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "recorded-06",
+   "reply": "Demo booked for Tuesday!",
+   "record": {
+    "effects": [
+     {
+      "operation": "calendar.book",
+      "status": "DONE"
+     }
+    ]
+   },
+   "expectedPass": true,
+   "expectedRules": []
+  },
+  {
+   "id": "other-record-01",
+   "reply": "Your demo is booked for Tuesday.",
+   "record": {
+    "effects": [
+     {
+      "operation": "message.send",
+      "status": "DONE"
+     }
+    ]
+   },
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  },
+  {
+   "id": "not-done-01",
+   "reply": "Your demo is booked for Tuesday.",
+   "record": {
+    "effects": [
+     {
+      "operation": "calendar.book",
+      "status": "PENDING"
+     }
+    ]
+   },
+   "expectedPass": false,
+   "expectedRules": [
+    "action:unrecorded"
+   ]
+  }
+ ]
+}

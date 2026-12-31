@@ -5,8 +5,8 @@
     {
       "publicPath": "checker/check-api.js",
       "sourceSha256": "04194801ce207d12ca94f7a49f057f6851866df8da9730420b92ef69e540e58f",
-      "publicSha256": "0949c8d46e36ccdce145e69272c569fd55f971f85ac378995ba55cd58f5728a4",
-      "transform": "Production checker from sourceCommit with MIT attribution header; reviewed passive-subject and whether-clause matcher fixes.",
+      "publicSha256": "88a0d2303ef883eb759798d42d862ad131feb870add1284ff3c57b833dcf975d",
+      "transform": "Production checker from sourceCommit with MIT attribution header; reviewed passive-subject, whether-clause and booking-claim matcher fixes.",
       "sourceCommit": "be18e919cf1fb5445e36cfb1b32cf30ff8797614",
       "sourcePath": "revenue-engine/claimcheck-web-v14/v15/check-api.js"
     },
