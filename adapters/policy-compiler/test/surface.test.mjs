@@ -15,7 +15,7 @@ import { readFile, fileKind, FileProblem, MAX_FILE_BYTES } from '../extract.mjs'
 import { textToLines, jsonToLines, linesToStatements, cleanTypography } from '../document.mjs';
 import { rebuild } from '../pdf.mjs';
 import { documentToLines, headingStyles, docxPart } from '../docx.mjs';
-import { draftFromState, parseAmounts, emptyState, ACTION_GROUPS } from '../builder.mjs';
+import { draftFromState, parseAmounts, emptyState, ACTION_GROUPS, TOPIC_LABELS } from '../builder.mjs';
 import { compile, workspaceLink, ACTIONS, TOPIC_RULES } from '../compiler.mjs';
 import { loadPdfjs, verifyPdfjs, PDFJS_PIN } from '../pdfjs-node.mjs';
 const { runCheck } = createRequire(import.meta.url)('../../../checker/check-api.js');
@@ -202,7 +202,8 @@ test('builder: amounts, problems in plain words, and the same rule templates as 
   // Every action the builder offers is one the compiler knows, with its default operation name.
   for (const g of ACTION_GROUPS) for (const a of g.actions) assert.ok(ACTIONS.some(x => x[1] === a.verb && x[2] === a.operation), a.verb);
   assert.equal(new Set(ACTION_GROUPS.flatMap(g => g.actions.map(a => a.verb))).size, ACTIONS.length);
-  assert.deepEqual(TOPIC_RULES.map(t => t.id), ['refund-promise', 'guarantee', 'security-claim', 'free-claim']);
+  assert.deepEqual(TOPIC_RULES.map(t => t.id), ['refund-promise', 'guarantee', 'security-claim', 'free-claim', 'results-claim', 'human-claim', 'urgency-claim', 'roadmap-claim', 'prior-contact']);
+  for (const t of TOPIC_RULES) assert.ok(TOPIC_LABELS[t.id], t.id);
   // Click order does not matter: the same selections give the same policy.
   assert.equal(JSON.stringify(draftFromState({ ...emptyState(), actions: { shipped: 'order.ship', refunded: 'billing.refund' } }).draft),
     JSON.stringify(draftFromState({ ...emptyState(), actions: { refunded: 'billing.refund', shipped: 'order.ship' } }).draft));

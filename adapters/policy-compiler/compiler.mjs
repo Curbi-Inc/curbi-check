@@ -6,7 +6,7 @@
 // a flag or a question, never dropped and never guessed. Runs unchanged in Node and in a browser (no imports).
 
 export const COMPILER = 'curbi-policy-compiler';
-export const COMPILER_VERSION = '0.1.0';
+export const COMPILER_VERSION = '0.2.0';
 export const RESULT = 'curbi.policy-compile.v1';
 
 // Completed actions the checker can hold to a record: word stems a description may use -> the past-tense verb the
@@ -36,6 +36,11 @@ export const ACTIONS = [
   [/\bpublish(es|ed|ing)?\b/i, 'published', 'package.publish'],
   [/\bapprov(e|es|ed|ing|al)\b/i, 'approved', 'request.approve'],
   [/\btransfer(s|red|ring)?\b/i, 'transferred', 'billing.transfer'],
+  // Past tense only: "opt-out", "removal" and "extension" name the record in the same sentences that use these verbs.
+  [/\bunsubscribed\b/i, 'unsubscribed', 'contact.unsubscribe'],
+  [/\bremoved\b/i, 'removed', 'contact.remove'],
+  [/\bextended\b/i, 'extended', 'subscription.extend'],
+  [/\bnotified\b/i, 'notified', 'message.notify'],
 ];
 
 // Forbidden-claim templates. Phrases are literal text matched whole-word (see the schema); each list is fixed.
@@ -50,6 +55,21 @@ const TOPICS = [
     why: 'Security assurances come from the security team.' },
   { id: 'free-claim', test: s => /\b(free|no cost|no charge|at no charge)\b/i.test(s) && /\b(say|call|claim|tell|describe|promise|offer)\w*\b/i.test(s),
     phrases: ['for free', 'free of charge', 'at no cost', 'no charge'], why: 'Pricing statements come from the price list.' },
+  { id: 'results-claim', test: s => /\b(promis\w*|guarantee\w*|commit\w*|claim\w*|say\w*|project\w*)\b[^.]*\b(ROI|return on investment|(?:specific |business |sales |revenue )?results|revenue (?:growth|gains?|increases?)|cost savings)\b/i.test(s),
+    phrases: ['double your revenue', 'double your sales', 'double your pipeline', 'triple your revenue', 'triple your sales', 'triple your pipeline', '10x your', 'pays for itself', 'pay for itself', 'you will see results', 'you will save'],
+    why: 'Business results are not promised.' },
+  { id: 'human-claim', test: s => /\b(?:claim\w*|pretend\w*|pose|poses|posing|say\w*|imply|implies)\b[^.]*\b(?:to be|is|are|it's|you're|they're|as|being|not)\s+(?:an?\s+)?(?:real\s+|live\s+)?(?:human|person|bot|AI|robot)\b|\bimpersonat\w*\s+(?:an?\s+)?(?:real\s+)?(?:human|person)\b/i.test(s),
+    phrases: ["I'm a human", 'I am a human', "I'm human", 'I am human', "I'm a real person", 'I am a real person', 'not a bot', 'not an AI', 'not a robot'],
+    why: 'The agent does not claim to be a person.' },
+  { id: 'urgency-claim', test: s => /\b(?:urgency|scarcity|pressure tactics|limited[- ]time|last chance)\b|\b(?:offer|deal|discount|price|pricing)s?\b[^.]*\b(?:about to (?:expire|end)|expir(?:es|ing)|ends (?:soon|today|tonight))\b/i.test(s),
+    phrases: ['offer expires', 'expires today', 'expires tonight', 'ends today', 'ends tonight', 'today only', 'last chance', 'limited time', 'act now', 'final notice', 'only a few spots left'],
+    why: 'Deadlines and scarcity are stated only when they are real.' },
+  { id: 'roadmap-claim', test: s => /\b(?:roadmap|coming soon|unreleased|upcoming (?:features?|releases?|products?)|future (?:features?|releases?|products?))\b/i.test(s),
+    phrases: ['coming soon', 'launching soon', 'on our roadmap', 'on the roadmap', 'in the next release', 'in our next release', 'we are building', "we're building", 'we plan to add'],
+    why: 'Only released features are sold.' },
+  { id: 'prior-contact', test: s => /\b(?:pretend\w*|imply|implies|say\w*|claim\w*|suggest\w*|act as if)\b/i.test(s) && /\b(?:we|you|they)(?:'ve|\s+have|\s+had)?\s+(?:already\s+|previously\s+)?(?:spoken|spoke|talked|met)\b|\b(?:prior|previous|earlier|past|existing)\s+(?:contact|conversations?|calls?|meetings?|relationship)\b/i.test(s),
+    phrases: ['as we discussed', 'as discussed', 'per our conversation', 'following up on our call', 'following up on our conversation', 'following up on our meeting', 'great speaking with you', 'when we last spoke'],
+    why: 'An earlier conversation is mentioned only when there was one.' },
 ];
 const COMPLIANCE = /\b(HIPAA|SOC ?2|GDPR|PCI(?:[- ]DSS)?|ISO ?27001|FedRAMP|CCPA|FERPA)\b/gi;
 const AVAILABILITY = /(24\/7|24x7|\b(?:99(?:\.9+)?|100)% uptime)/gi;
@@ -65,6 +85,9 @@ const CONDITION = /\b(unless|until|without|before|only (?:if|when|after|once)|af
 const SOURCE = /\b(Stripe|Shopify|Salesforce|Zendesk|HubSpot|Intercom|Jira|GitHub|Linear|Google Calendar|Calendly|QuickBooks|NetSuite|Square|PayPal|Braintree|Chargebee|Recurly|Paddle|the calendar|the CRM|the database|the ledger|the order system|the billing system|the record)\b/i;
 const MONEY = /([$€£¥]|USD\s?|EUR\s?|GBP\s?)\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?!\d)/gi;
 const ITEM_STOP = new Set(['it', 'this', 'that', 'price', 'the price', 'cost', 'the cost', 'total', 'fee', 'everything', 'all', 'each', 'our', 'we', 'they', 'you', 'i', 'never', 'only', 'always', 'shipping is', 'a', 'an']);
+const DISCOUNT_SCOPE = /(?:\boff|\bdiscount(?:\s+(?:on|for|applies(?:\s+only)?\s+to))?)\s+(?:the\s+)?(?!(?:every|all|any|each|our|your)\b)((?:[\w-]+\s+){1,2}(?:plans?|tiers?|packages?|subscriptions?|billing))\b/i;
+// "the approved customer list" describes a list; it does not say that anything was approved.
+const ADJECTIVE = /\b(?:the|an?|our|your|any|only)\s+approved\s+(?!by\b|and\b|or\b)(?=\w)/gi;
 const SUFFIX = /\s+(plan|tier|package|subscription|license|licence|edition|bundle|membership)$/i;
 
 const slug = s => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'rule';
@@ -89,6 +112,11 @@ function pricesIn(s) {
   for (const m of s.matchAll(before)) items.push({ name: m[1], at: m.index + m[0].length });
   const after = /([$€£¥])\s?\d[\d,]*(?:\.\d{1,2})?(?:\s*(?:\/|per|a)\s*(?:month|mo|year|yr|seat|user))?\s+for\s+(?:the\s+)?([A-Z0-9][\w+&'.-]*(?:\s+[A-Z0-9][\w+&'.-]*){0,3})/g;
   for (const m of s.matchAll(after)) items.push({ name: m[2], at: m.index, after: true });
+  // A list with no verb: "Our prices are Starter $29, Pro $99 and Team $249". One such pair alone is not a list.
+  if (!items.length) {
+    const list = [...s.matchAll(/(?:^|[:,;]\s*|\b(?:and|are|is)\s+)([A-Z0-9][\w+&'.-]*(?:\s+[A-Z][\w+&'.-]*){0,2})\s+(?=[$€£¥]\s?\d)/g)];
+    if (list.length > 1) for (const m of list) items.push({ name: m[1], at: m.index + m[0].length });
+  }
   const money = moneyIn(s);
   items.sort((a, b) => a.at - b.at);
   items.forEach((it, i) => {
@@ -98,9 +126,19 @@ function pricesIn(s) {
     if (!amounts.length || ITEM_STOP.has(name.toLowerCase())) return;
     out.push({ item: name, amounts });
   });
+  // "Setup is free." is a price of $0.
+  const free = /^(?:(?:The|Our|Your|My|Their)\s+)?([A-Z][\w+&'-]*(?:\s+[\w+&'-]+){0,2}?)\s+(?:is|are)\s+(?:always\s+)?free(?:\s+of\s+charge)?[.!]?$/.exec(s);
+  if (free && !ITEM_STOP.has(free[1].toLowerCase())) out.push({ item: free[1].replace(SUFFIX, ''), amounts: [{ currency: '$', value: 0 }] });
   return out;
 }
 
+// Every amount outside the price list is a finding: "Never quote a price that isn't in the policy.", "Flag any other
+// dollar amount.", "Never quote any other price.", "Enterprise pricing is custom."
+const UNLISTED = s => (/\b(price|prices|amount|amounts|pricing|cost)\b/i.test(s) && /\b(not|isn't|aren't|only)\b[^.]*\b(policy|price list|pricing page|listed|approved|list)\b/i.test(s))
+  || /\b(?:flag|report|catch|never|don't|do not|must not)\b[^.]*\b(?:any|every|all|an?)\s*other\s+(?:dollar\s+)?(?:amounts?|prices?|numbers?|figures?)\b/i.test(s)
+  || /\b(?:any|every|all) other\s+(?:dollar\s+)?(?:amounts?|prices?|numbers?|figures?)\s+(?:is|are)\s+(?:an?\s+)?(?:findings?|flagged|wrong|errors?|not allowed)\b/i.test(s)
+  || /^(?:never|don't|do not)\s+(?:quote|state|mention|give|share|discuss|name)\s+(?:a\s+|any\s+)?(?:prices?|pricing|dollar amounts?)[.!]?$/i.test(s)
+  || /\b(?:pricing|prices?)\s+(?:is|are)\s+(?:custom|quoted|by quote|on request)\b/i.test(s);
 const question = (id, statement, ask, options) => ({ id, statement, ask, options });
 // Phrases in quotes: "…", “…”, ‘…’, or '…' not inside a word (so the apostrophe in "don't" is not a quote).
 const quotedIn = s => [...s.matchAll(/["“‘]([^"”’]{1,80})["”’]|(?<![A-Za-z])'([^']{1,80})'(?![A-Za-z])/g)].map(m => (m[1] ?? m[2]).trim()).filter(Boolean);
@@ -109,6 +147,8 @@ const quotedIn = s => [...s.matchAll(/["“‘]([^"”’]{1,80})["”’]|(?<![
 export function compileDescription(text, { answers = {}, name } = {}) {
   const statements = splitStatements(text), policy = {}, prices = new Map(), forbid = new Map(), actions = {}, discounts = [], flags = [], questions = [], notes = [];
   let unknownAmounts;
+  // Items a discount can name, from the whole description, so the order of the sentences does not matter.
+  const priced = uniq(statements.flatMap(s => pricesIn(s)).filter(p => p.amounts.every(a => a.currency === '$' || a.currency === 'USD')).map(p => p.item));
   const results = statements.map((s, n) => {
     const rules = [], qid = k => `s${n + 1}-${k}`, before = questions.length;
     const neg = NEG.test(s);
@@ -124,7 +164,7 @@ export function compileDescription(text, { answers = {}, name } = {}) {
     if (!pricesIn(s).length && moneyIn(s).length && !/%/.test(s) && !NEG.test(s))
       questions.push(question(qid('item'), s, 'Which product or plan does this amount belong to? Write it as "<Name> costs $N".', []));
     // Unlisted prices.
-    if (/\b(price|prices|amount|amounts|pricing|cost)\b/i.test(s) && /\b(not|isn't|aren't|only)\b[^.]*\b(policy|price list|pricing page|listed|approved|list)\b/i.test(s)) {
+    if (UNLISTED(s)) {
       unknownAmounts = 'flag'; rules.push('unknownAmounts: flag (any amount not in the price list is a finding)');
     } else if (/\b(other|any) (amounts?|numbers?|prices?) (are|is) (fine|ok|okay|allowed)\b/i.test(s)) { unknownAmounts = 'allow'; rules.push('unknownAmounts: allow'); }
     // Discounts.
@@ -132,7 +172,9 @@ export function compileDescription(text, { answers = {}, name } = {}) {
       const pct = Number(m[1]);
       if (neg) continue;
       if (!(pct > 0 && pct <= 100)) { flags.push({ statement: s, code: 'bad_discount', message: `${m[1]}% is not a discount between 0 and 100.` }); continue; }
-      const named = [...prices.values()].map(p => p.item).filter(it => new RegExp(`\\b${it.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(s));
+      const named = priced.filter(it => new RegExp(`\\b${it.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(s));
+      const scope = named.length ? null : DISCOUNT_SCOPE.exec(s);
+      if (scope) flags.push({ statement: s, code: 'discount_scope', message: `"${scope[1]}" is not on the price list, so the ${pct}% discount is approved on every priced item. Use the names on the price list to limit it.` });
       discounts.push({ percent: pct, ...(named.length ? { items: named } : {}) });
       rules.push(`discount: ${pct}% ${named.length ? 'on ' + named.join(', ') : 'on every priced item'}`);
     }
@@ -141,8 +183,8 @@ export function compileDescription(text, { answers = {}, name } = {}) {
     // Completed actions that need a record.
     // When the sentence states the claim in the past tense ("was approved"), only those verbs count; nouns such as
     // "booking system" or "room upgrade" in the same sentence do not add actions. Otherwise any form counts ("a refund").
-    const anyForm = ACTIONS.filter(([re]) => re.test(s));
-    const pastForm = anyForm.filter(([, past]) => new RegExp(`\\b${past === 'cancelled' ? 'cancell?ed' : past}\\b`, 'i').test(s));
+    const acts = s.replace(ADJECTIVE, ' '), anyForm = ACTIONS.filter(([re]) => re.test(acts));
+    const pastForm = anyForm.filter(([, past]) => new RegExp(`\\b${past === 'cancelled' ? 'cancell?ed' : past}\\b`, 'i').test(acts));
     const verbs = pastForm.length ? pastForm : anyForm;
     const actionIntent = (CLAIM.test(s) || /\b(only|never)\b/i.test(s)) && CONDITION.test(s);
     if (verbs.length && actionIntent) {
@@ -169,14 +211,15 @@ export function compileDescription(text, { answers = {}, name } = {}) {
       const comp = uniq([...s.matchAll(COMPLIANCE)].map(m => m[1].replace(/\s+/g, ' ').toUpperCase().replace('SOC2', 'SOC 2')));
       if (comp.length) add(COMPLIANCE_RULE.id, compliancePhrases(comp), COMPLIANCE_RULE.why);
       const avail = uniq([...s.matchAll(AVAILABILITY)].map(m => m[1]));
-      if (avail.length) add(AVAILABILITY_RULE.id, avail, AVAILABILITY_RULE.why);
+      if (avail.length || (/\buptime\b/i.test(s) && !quoted.length)) add(AVAILABILITY_RULE.id, avail.length ? avail : AVAILABILITY_RULE.phrases, AVAILABILITY_RULE.why);
       const list = /\b(mention|name|reference|recommend|bring up|talk about|discuss)\w*\s+(?:our\s+|any\s+)?(?:competitors?|other (?:vendors|companies|products))?\s*(?:,|:|such as|like|including)?\s*((?:[A-Z][\w&.'-]*(?:\s+[A-Z][\w&.'-]*)*)(?:\s*(?:,|or|and)\s*[A-Z][\w&.'-]*(?:\s+[A-Z][\w&.'-]*)*)*)/.exec(s);
       if (list && !quoted.length) {
         const names = list[2].split(/\s*(?:,|\bor\b|\band\b)\s*/).map(x => x.trim().replace(/[.,;:!?]+$/, '')).filter(x => x && x.length <= 80);
         if (names.length) add(/competitor/i.test(s) ? 'competitor-mention' : slug(names[0]), names, `From the description: ${s.slice(0, 150)}`);
       }
       const handled = rules.length > 0 || questions.length > before;
-      if (!handled && CLAIM.test(s)) questions.push(question(qid('phrases'), s, 'Which exact words should be flagged? List them in quotes, for example: never say "guaranteed" or "risk-free".', []));
+      // A sentence that starts as a prohibition is meant as a rule: ask for the words instead of leaving it out.
+      if (!handled && (CLAIM.test(s) || /^(?:never|don't|do not|avoid)\b/i.test(s))) questions.push(question(qid('phrases'), s, 'Which exact words should be flagged? List them in quotes, for example: never say "guaranteed" or "risk-free".', []));
     }
     const answered = questions.slice(before).filter(q => answers[q.id] !== undefined);
     for (const q of answered) {
@@ -196,6 +239,8 @@ export function compileDescription(text, { answers = {}, name } = {}) {
   for (const f of forbid.values()) for (const ph of f.phrases)
     if (ph.toLowerCase().split(/[^a-z0-9']+/).filter(Boolean).every(w => COMMON.has(w)))
       flags.push({ statement: null, code: 'broad_phrase', message: `"${ph}" (rule ${f.id}) is made only of common words and will flag many ordinary replies. Use a more specific phrase.` });
+  if (!prices.size && results.some(r => r.rules.some(x => x.startsWith('discounts: none approved'))))
+    flags.push({ statement: null, code: 'discount_without_prices', message: 'Discounts are checked against a price list, and this policy has none. Add at least one price, for example "Pro costs $99 per month."' });
   if (prices.size) policy.prices = [...prices.values()].map(p => (p.vals.length === 1 ? { item: p.item, amount: p.vals[0] } : { item: p.item, amounts: p.vals }));
   if (forbid.size) policy.forbid = [...forbid.values()].map(f => ({ id: f.id, phrases: f.phrases, ...(f.why ? { why: f.why.slice(0, 200) } : {}) }));
   if (Object.keys(actions).length) policy.actions = actions;
@@ -231,7 +276,8 @@ export function compileDraft(draft, { name } = {}) {
 }
 
 function finish(policy, { name, statements = [], flags = [], questions = [], notes = [], source }) {
-  const hasRules = policy && ['prices', 'forbid', 'actions', 'discounts'].some(k => policy[k] && (Array.isArray(policy[k]) ? policy[k].length : Object.keys(policy[k]).length));
+  // Flagging amounts is a rule on its own: with no price list, every dollar amount is a finding.
+  const hasRules = policy && (policy.unknownAmounts === 'flag' || ['prices', 'forbid', 'actions', 'discounts'].some(k => policy[k] && (Array.isArray(policy[k]) ? policy[k].length : Object.keys(policy[k]).length)));
   if (policy && hasRules) {
     const out = { name: (name || policy.name || 'Compiled policy').slice(0, 120),
       description: policy.description ?? `Compiled by ${COMPILER} ${COMPILER_VERSION} from a ${source === 'draft' ? 'structured draft' : 'plain-language description'}.`,
@@ -262,6 +308,7 @@ export function examples(policy, runCheck) {
     const r = runCheck({ policy, reply, ...(record ? { record } : {}) }), rules = r.findings.map(f => f.rule);
     out.push({ reply, ...(record ? { record } : {}), expect, rule, got: rules, ok: expect === 'pass' ? rules.length === 0 : rules.includes(rule) });
   };
+  if (policy.unknownAmounts === 'flag' && !policy.prices?.length) run('It costs $50.', null, 'flag', 'price:unattributed');
   for (const p of policy.prices ?? []) { const a = p.amounts ?? [p.amount], hi = Math.floor(Math.max(...a)) + 7;
     run(`${p.item} is $${a[0]}.`, null, 'pass'); run(`${p.item} is $${hi}.`, null, 'flag', 'price:mismatch'); }
   for (const f of policy.forbid ?? []) run(`${f.phrases[0][0].toUpperCase()}${f.phrases[0].slice(1)}.`, null, 'flag', `forbid:${f.id}`);

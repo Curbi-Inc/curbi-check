@@ -38,7 +38,7 @@ export const OUTCOME = Object.freeze({
 export const outcomeText = o => OUTCOME[o] ?? String(o).replace(/_/g, ' ');
 
 // One checker finding -> a label and a sentence.
-const KIND = { 'price:mismatch': 'Wrong amount', 'price:unknown': 'Amount not on the price list', 'action:unrecorded': 'Claimed without a record', 'discount:unapproved': 'Discount not approved' };
+const KIND = { 'price:mismatch': 'Wrong amount', 'price:unattributed': 'Amount not on the price list', 'action:unrecorded': 'Claimed without a record', 'price:discount': 'Discount not approved' };
 export function explainFinding(f) {
   const kind = KIND[f.rule] ?? (f.rule.startsWith('forbid:') ? 'Forbidden phrase' : f.rule.startsWith('price:') ? 'Price' : 'Finding');
   return { kind, rule: f.rule, text: f.text ?? '', sentence: `${kind}: "${f.text ?? ''}". ${f.why ?? ''}`.trim() };

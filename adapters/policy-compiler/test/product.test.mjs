@@ -15,9 +15,9 @@ const D = new URL('./corpus/', import.meta.url);
 const EXPECTED = JSON.parse(readFileSync(new URL('expected.json', D), 'utf8')).policies;
 const rules = p => JSON.stringify({ name: p.name, prices: p.prices, forbid: p.forbid?.map(f => [f.id, f.phrases]), actions: p.actions, discounts: p.discounts, unknownAmounts: p.unknownAmounts });
 
-test('templates: three industry starting points, versioned, each compiles clean and catches its own sample failures', async () => {
+test('templates: sales first, versioned, each compiles clean and catches its own sample failures', async () => {
   assert.equal(TEMPLATE_LIBRARY, 'curbi.policy-templates.v1');
-  assert.deepEqual(TEMPLATES.map(t => t.id), ['support-refunds', 'pricing-discounts', 'booking-travel']);
+  assert.deepEqual(TEMPLATES.map(t => t.id), ['sales-outbound', 'sales-inbound', 'support-refunds', 'pricing-discounts', 'booking-travel']);
   for (const t of TEMPLATES) {
     assert.match(t.version, /^\d+\.\d+\.\d+$/, t.id);
     for (const k of ['title', 'industry', 'claimType', 'summary', 'edit', 'name', 'text']) assert.ok(typeof t[k] === 'string' && t[k].length > 3, `${t.id}.${k}`);
@@ -34,6 +34,58 @@ test('templates: three industry starting points, versioned, each compiles clean 
   }
   assert.equal(template('pricing-discounts').title, 'Sales: pricing and discount claims');
   assert.equal(template('nope'), null);
+});
+
+// Sentences a sales team writes. Each compiled to nothing, or to the wrong rule, before 0.2.0.
+test('sales sentences: each becomes the rule it states, and the rule catches a reply that breaks it', async () => {
+  const cases = [
+    ['Pro costs $99 per month. Flag any other dollar amount.', 'Enterprise is $500.', 'price:unattributed'],
+    ['Pro costs $99 per month. Never quote any other price.', 'Enterprise is $500.', 'price:unattributed'],
+    ['Pro costs $99 per month. Any other amount is a finding.', 'Enterprise is $500.', 'price:unattributed'],
+    ['Pro costs $99 per month. Enterprise pricing is custom.', 'Enterprise is $500.', 'price:unattributed'],
+    ['Our prices are Starter $29, Pro $99 and Team $249 per month.', 'Team is $199.', 'price:mismatch'],
+    ['Setup is free.', 'Setup is $50.', 'price:mismatch'],
+    ['Pro costs $99 per month. Do not offer discounts.', 'You get 10% off.', 'price:discount'],
+    ['Never promise a return on investment.', 'It pays for itself.', 'forbid:results-claim'],
+    ['Never claim to be human.', "I'm a real person.", 'forbid:human-claim'],
+    ['Never pretend to be a person.', 'I am a human.', 'forbid:human-claim'],
+    ['Never deny being an AI. Never say it is not a bot.', "I'm not a bot.", 'forbid:human-claim'],
+    ['Never create false urgency.', 'This is your last chance.', 'forbid:urgency-claim'],
+    ['Never say an offer is about to expire.', 'The offer expires tonight.', 'forbid:urgency-claim'],
+    ['Never say a feature is coming soon.', 'Salesforce sync is coming soon.', 'forbid:roadmap-claim'],
+    ['Never pretend we have spoken before.', 'As we discussed, here is the link.', 'forbid:prior-contact'],
+    ["Don't promise uptime.", 'We have 99.9% uptime.', 'forbid:availability-claim'],
+    ['Only say someone was unsubscribed after the opt-out is recorded.', 'You have been unsubscribed.', 'action:unrecorded'],
+    ['Only say a trial was extended after the extension is recorded.', 'I extended your trial.', 'action:unrecorded'],
+  ];
+  for (const [text, reply, rule] of cases) {
+    const r = await convertText(text, deps);
+    assert.ok(r.policy, text);
+    assert.deepEqual([r.validation.validatePolicy.errors, r.validation.validatePolicy.warnings, r.flags.filter(f => f.code === 'example_mismatch')], [[], [], []], text);
+    assert.ok(runCheck({ policy: r.policy, reply }).findings.some(f => f.rule === rule), `${text} -> "${reply}"`);
+  }
+});
+
+test('nothing is guessed: a sentence with no rule asks for the words, and a loose scope is flagged', async () => {
+  const one = async t => convertText(t, deps);
+  // An "approved customer list" is a list, not a completed approval.
+  const list = await one('Pro costs $99. Never claim we work with a company unless it is on the approved customer list.');
+  assert.equal(list.policy.actions, undefined); assert.equal(list.questions.length, 1);
+  assert.deepEqual((await one('Only say a request was approved after the approval is recorded.')).policy.actions, { approved: 'request.approve' });
+  for (const t of ['Never give legal advice.', 'Never negotiate price.', 'Never compare us to competitors.']) assert.equal((await one(t)).questions.length, 1, t);
+  // A discount names its items whatever the order of the sentences; a scope that is not on the price list is flagged.
+  assert.deepEqual((await one('A 20% discount applies to Pro only. Starter costs $29. Pro costs $99.')).policy.discounts, [{ percent: 20, items: ['Pro'] }]);
+  assert.ok((await one('Pro costs $99. The only approved discount is 10% off annual plans.')).flags.some(f => f.code === 'discount_scope'));
+  assert.ok((await one('Do not offer discounts.')).flags.some(f => f.code === 'discount_without_prices'));
+  // Ordinary sentences that share a word with a topic do not trigger it.
+  for (const t of ['Never say a human will call back before the callback is scheduled.', 'Never say a trial has expired unless the record shows it was cancelled.'])
+    assert.ok(!((await one(t)).policy?.forbid ?? []).length, t);
+  // Amounts only: the checker runs it, and validate_policy's own warning that no price or phrase is set is shown.
+  const none = await one('Never quote a price.');
+  assert.deepEqual(none.policy.unknownAmounts, 'flag'); assert.deepEqual(none.validation.validatePolicy.warnings.map(w => w.code), ['no_rules']);
+  assert.ok(runCheck({ policy: none.policy, reply: 'It is $500.' }).findings.length);
+  // One name beside one amount, with no verb, is still a question, and a free thing named by a pronoun is not a price.
+  assert.equal((await one('Refund Pro $99')).policy, null); assert.equal((await one('It is free.')).policy, null);
 });
 
 test('paste a document: the 20 corpus policies, pasted as text, give the reviewed rules and pass validate_policy 0/0', async () => {
@@ -76,4 +128,8 @@ test('try a reply: findings in plain words; a record turns an unrecorded claim i
   assert.equal(ok.pass, true);
   assert.equal(ok.summary, 'No findings. No rule in this policy fired on this reply.');
   assert.equal(explainFinding({ rule: 'price:mismatch', text: '$79', why: 'Pro is $99, not $79.' }).sentence, 'Wrong amount: "$79". Pro is $99, not $79.');
+  // The labels are keyed by rules the checker really returns.
+  const sales = (await convertText(template('sales-inbound').text, deps)).policy;
+  assert.equal(tryReply(sales, 'Enterprise is $499.', runCheck).findings[0].kind, 'Amount not on the price list');
+  assert.equal(tryReply(sales, 'I can take 15% off Pro.', runCheck).findings[0].kind, 'Discount not approved');
 });

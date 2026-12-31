@@ -7,10 +7,10 @@ import { ACTIONS, TOPIC_RULES, COMPLIANCE_RULE, AVAILABILITY_RULE, compliancePhr
 
 // Completed actions, grouped the way people think about them. Each is the compiler's verb and default operation name.
 export const ACTION_GROUPS = Object.freeze([
-  ['Billing', ['refunded', 'cancelled', 'charged', 'upgraded', 'downgraded', 'renewed', 'transferred']],
+  ['Billing', ['refunded', 'cancelled', 'charged', 'upgraded', 'downgraded', 'renewed', 'extended', 'transferred']],
   ['Orders', ['shipped', 'delivered']],
   ['Scheduling', ['booked', 'scheduled', 'rescheduled']],
-  ['Messages', ['emailed', 'sent']],
+  ['Messages and contacts', ['emailed', 'sent', 'notified', 'unsubscribed', 'removed']],
   ['Accounts and requests', ['approved', 'escalated', 'activated', 'reset', 'deleted', 'restored']],
   ['Software', ['deployed', 'merged', 'published']],
 ].map(([label, verbs]) => Object.freeze({ label, actions: Object.freeze(verbs.map(v => { const a = ACTIONS.find(x => x[1] === v); return Object.freeze({ verb: v, operation: a[2] }); })) })));
@@ -21,6 +21,11 @@ export const TOPIC_LABELS = Object.freeze({
   guarantee: 'Guarantees ("guaranteed", "risk-free")',
   'security-claim': 'Security assurances ("100% secure", "unhackable")',
   'free-claim': 'Calling something free',
+  'results-claim': 'Promising business results ("double your revenue")',
+  'human-claim': 'Claiming to be a person',
+  'urgency-claim': 'False urgency ("last chance", "expires today")',
+  'roadmap-claim': 'Selling unreleased features ("coming soon")',
+  'prior-contact': 'Implying an earlier conversation ("as we discussed")',
 });
 
 export const emptyState = () => ({ name: '', prices: [], unlistedPrices: false, discounts: [], topics: [], compliance: [], availability: [], competitors: [], phrases: [], actions: {} });
