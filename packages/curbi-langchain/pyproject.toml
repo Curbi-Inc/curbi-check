@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "curbi-langchain"
-version = "0.1.2"
+version = "0.1.3"
 description = "Curbi checks for LangChain agents: one-line middleware, a LangGraph verify node, and an agent skill."
 readme = "README.md"
 license = "MIT"

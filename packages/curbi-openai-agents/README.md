@@ -67,8 +67,12 @@ checked. `Runner.run` is what the tests cover; streamed runs are not tested yet.
 ## The boundary record
 
 `curbi.openai_agents.boundary-record.v1` binds the SHA-256 of the policy, the final reply and the result. It is
-**unsigned** and is not a PAP receipt: Curbi production receipt signing is off, and the Check API does not return
-a signed receipt today. Verify it offline by replaying the same check and calling
+**unsigned**. This adapter creates a local boundary record for replay.
+[Managed checks](https://curbi.io/pricing/) return a separate signed check receipt that you can verify offline.
+It attests to the check result. A provider-confirmed PAP receipt requires separate evidence.
+Use the [hosted workspace](https://curbi.io/account/) to access managed receipts.
+
+Verify the local record offline by replaying the same check and calling
 `verify_record(record, policy, reply, replayed_result)` with the replayed CheckResult. It returns `True` only when the
 record has exactly the boundary-record fields, `object`, `signed: false` and `scope` are the fixed values, the hashes
 bind this policy and reply, and the stored `pass`, `findings`, `record_trust` and `result_sha256` equal the replay.

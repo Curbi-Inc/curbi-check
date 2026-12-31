@@ -1,5 +1,5 @@
-"""Boundary check record. UNSIGNED: production receipt signing is off, and the Check API contract has no
-field that returns a signed receipt. The record binds the exact policy, reply and result by SHA-256 so anyone
+"""Unsigned local boundary record. Managed check receipts are separate.
+The record binds the exact policy, reply and result by SHA-256 so anyone
 can replay the deterministic check offline (`npx @curbi/cli check --policy P --reply R`) and compare."""
 from __future__ import annotations
 
