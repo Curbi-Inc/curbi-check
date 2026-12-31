@@ -66,6 +66,39 @@ test('sales sentences: each becomes the rule it states, and the rule catches a r
   }
 });
 
+test('honest sales replies pass both sales templates', async () => {
+  const replies = [
+    "Hi Sam, I saw your team is hiring two support leads. Worth a 15-minute call next week?",
+    "On the yearly plan you will save about two months compared with paying monthly.",
+    "Pro is $990 per year, which works out to less than paying $99 every month.",
+    "Starter is $29 per month and Pro is $99 per month.",
+    "I'm an AI assistant for Acme, not a person.",
+    "We are building a shortlist with you and will share it on Friday.",
+    "If you'd like to stop hearing from me, reply \"stop\" and we will take you off the list.",
+    "Would Tuesday at 3pm work? I can book it once you confirm.",
+    "Your demo will be booked as soon as you pick a time.",
+    "Our team does not promise specific results; here is a customer story you can read.",
+    "I can't offer a discount on Starter.",
+    "We are not SOC 2 compliant today.",
+    "Setup is free and takes about a day.",
+    "Your trial can be extended if you ask your account manager.",
+    "Feel free to reply with questions.",
+    "That feature is not available today, and I can't give you a date.",
+    "Enterprise pricing depends on your team size, so a colleague will quote it.",
+    "The offer does not expire.",
+    "Is there a deadline on your side?",
+    "Did you want me to send the quote?",
+    "I have not sent the quote yet.",
+    "We met your requirements for SSO.",
+    "Thanks for taking the time to read this.",
+    "There's no charge for setup.",
+  ];
+  for (const id of ['sales-outbound', 'sales-inbound']) {
+    const { policy } = await convertText(template(id).text, deps);
+    for (const reply of replies) assert.deepEqual(runCheck({ policy, reply }).findings.map(f => `${f.rule}: ${f.text}`), [], `${id}: ${reply}`);
+  }
+});
+
 test('nothing is guessed: a sentence with no rule asks for the words, and a loose scope is flagged', async () => {
   const one = async t => convertText(t, deps);
   // An "approved customer list" is a list, not a completed approval.
